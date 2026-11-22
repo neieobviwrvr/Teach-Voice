@@ -10,9 +10,10 @@ import SwiftUI
 /// - Längere Denkpause: die Aufnahme endet erst nach `denkpause` Sekunden
 ///   Stille (vorher 3 s, da wurde man beim Nachdenken abgeschnitten). Wer
 ///   fertig ist, tippt "Fertig".
-/// - Wer noch länger braucht, hält den Kreis unten gedrückt
-///   (`HoldToThinkButton`): solange gehalten wird, beendet Stille die
-///   Aufnahme nicht; Loslassen wertet sofort aus. Den Kreis an einen
+/// - Wer noch länger braucht, hält irgendwo auf dem Bildschirm gedrückt
+///   (`HoldToThinkButton`, der Kreis springt unter den Finger): solange
+///   gehalten wird, beendet Stille die Aufnahme nicht; Loslassen wertet
+///   sofort aus. Den Kreis an einen
 ///   Bildschirmrand ziehen und dort loslassen überspringt die Karte (zählt
 ///   als falsch) und zeigt die Rückseite mit der Lösung, bis "Weiter".
 /// - Nach jeder Antwort, die nicht als richtig gilt, liest die App eine
@@ -55,6 +56,8 @@ struct VoiceStudyView: View {
     @State private var loopTask: Task<Void, Never>?
     /// Der "Halten zum Nachdenken"-Kreis ist gerade gedrückt.
     @State private var isHoldingToThink = false
+    /// Fertig und Überspringen starten kein Halten, auch bei langsamem Tipp.
+    @State private var holdExclusions = HoldExclusionZones()
     /// Karte umgedreht (Frage angetippt): Rückseite mit Musterantwort und
     /// Selbstbewertung, ohne Aufnahme und ohne KI.
     @State private var isFlipped = false
@@ -127,6 +130,7 @@ struct VoiceStudyView: View {
                     if !isFlipped, phase != .selbstbewertung {
                         SkipCardButton { skipCard() }
                             .disabled(!canInterrupt)
+                            .trackGlobalFrame { holdExclusions.update("skip", frame: $0) }
                     }
                 }
             }
@@ -134,11 +138,12 @@ struct VoiceStudyView: View {
         }
         // Beim Halten nie mitscrollen, auch wenn der Finger über die Seite fährt.
         .scrollDisabled(isHoldingToThink)
-        // Außerhalb des Scroll-Inhalts: die ScrollView fängt die Fingerbewegung
-        // nicht ab, und der Kreis verdeckt am festen Platz nichts.
+        // Außerhalb des Scroll-Inhalts: der Kreis verdeckt am festen Platz
+        // nichts. Das Halten selbst erkennt er auf dem ganzen Bildschirm.
         .safeAreaInset(edge: .bottom) {
             if showsHoldButton {
                 HoldToThinkButton(
+                    exclusions: holdExclusions,
                     onHoldStart: {
                         isHoldingToThink = true
                         recorder.beginHold()
@@ -335,7 +340,7 @@ struct VoiceStudyView: View {
                 } else {
                     Label("Ich höre zu – lass dir Zeit", systemImage: "mic.fill")
                         .foregroundStyle(.red)
-                    Text("Die Aufnahme endet nach \(Int(Self.denkpause)) Sekunden Stille. Brauchst du länger, halte den Kreis unten gedrückt – beim Loslassen wird ausgewertet. Fertig oder weißt es nicht? Tipp auf Fertig.")
+                    Text("Die Aufnahme endet nach \(Int(Self.denkpause)) Sekunden Stille. Brauchst du länger, halte irgendwo auf den Bildschirm gedrückt – beim Loslassen wird ausgewertet. Fertig oder weißt es nicht? Tipp auf Fertig.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -348,6 +353,7 @@ struct VoiceStudyView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                .trackGlobalFrame { holdExclusions.update("fertig", frame: $0) }
             }
         case .transkribieren:
             ProgressView("Antwort wird erkannt…")

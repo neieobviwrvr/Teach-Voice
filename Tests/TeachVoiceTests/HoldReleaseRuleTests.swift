@@ -39,8 +39,51 @@ final class HoldReleaseRuleTests: XCTestCase {
         XCTAssertFalse(HoldReleaseRule.isInSkipZone(location: CGPoint(x: 1, y: 1), start: circleCenter, bounds: .zero))
     }
 
+    // MARK: - Überall gedrückt halten
+
+    func testPressStartedAtTheEdgeNeedsToLeaveItFirst() {
+        // Daumen liegt schon am rechten Rand und rutscht daran entlang.
+        let start = CGPoint(x: 385, y: 400)
+        let slid = CGPoint(x: 388, y: 500)
+        XCTAssertFalse(HoldReleaseRule.isInSkipZone(location: slid, start: start, bounds: bounds, hasLeftEdge: false),
+                       "Am Rand begonnen: Abrutschen darf die Antwort nicht verwerfen")
+        XCTAssertTrue(HoldReleaseRule.isInSkipZone(location: slid, start: start, bounds: bounds, hasLeftEdge: true),
+                      "Einmal weg vom Rand und zurück zählt")
+    }
+
+    func testCircleJumpsExactlyUnderTheFinger() {
+        let circle = CGRect(x: 136, y: 702, width: 120, height: 120)
+        let finger = CGPoint(x: 80, y: 300)
+        let offset = HoldReleaseRule.offset(toFinger: finger, circleFrame: circle)
+        XCTAssertEqual(circle.midX + offset.width, finger.x)
+        XCTAssertEqual(circle.midY + offset.height, finger.y)
+        XCTAssertEqual(HoldReleaseRule.offset(toFinger: finger, circleFrame: .zero), .zero,
+                       "Ungemessener Kreis springt nicht irgendwohin")
+    }
+
+    func testPressOnTheCircleIsInstantElsewhereDelayed() {
+        let circle = CGRect(x: 136, y: 702, width: 120, height: 120)
+        XCTAssertEqual(HoldReleaseRule.pressDelay(at: CGPoint(x: 196, y: 762), circleFrame: circle), 0)
+        XCTAssertEqual(HoldReleaseRule.pressDelay(at: CGPoint(x: 196, y: 300), circleFrame: circle),
+                       HoldReleaseRule.anywherePressDelay, "Sonst würde jeder Tipp auf die Karte zum Halten")
+        XCTAssertEqual(HoldReleaseRule.pressDelay(at: CGPoint(x: 137, y: 703), circleFrame: circle),
+                       HoldReleaseRule.anywherePressDelay, "Ecke des Rahmens liegt außerhalb des Kreises")
+    }
+
+    func testButtonsAreExcludedFromHolding() {
+        let zones = HoldExclusionZones()
+        zones.update("fertig", frame: CGRect(x: 16, y: 500, width: 360, height: 50))
+        XCTAssertTrue(zones.contains(CGPoint(x: 100, y: 520)))
+        XCTAssertFalse(zones.contains(CGPoint(x: 100, y: 300)))
+        zones.update("fertig", frame: CGRect(x: 16, y: 200, width: 360, height: 50))
+        XCTAssertFalse(zones.contains(CGPoint(x: 100, y: 520)), "Nach dem Scrollen gilt der neue Rahmen")
+    }
+
     func testReleaseDecision() {
         XCTAssertEqual(HoldReleaseRule.release(heldFor: 2, inSkipZone: false), .submit)
+        XCTAssertEqual(HoldReleaseRule.release(heldFor: 1.2, inSkipZone: false), .submit)
+        XCTAssertEqual(HoldReleaseRule.release(heldFor: 1.0, inSkipZone: false), .tap,
+                       "Versehentlicher Druck unter 1,2 s gibt nichts ab")
         XCTAssertEqual(HoldReleaseRule.release(heldFor: 0.2, inSkipZone: false), .tap,
                        "Kurzes Antippen gibt nichts ab")
         XCTAssertEqual(HoldReleaseRule.release(heldFor: 0.3, inSkipZone: true), .skipWithSolution,
