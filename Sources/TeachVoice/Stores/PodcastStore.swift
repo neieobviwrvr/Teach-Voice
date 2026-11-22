@@ -69,6 +69,35 @@ final class PodcastStore: ObservableObject {
         save()
     }
 
+    // MARK: - Ordner
+
+    @discardableResult
+    func addFolder(named name: String) -> LocalFolder? {
+        let folder = index.addFolder(named: name)
+        save()
+        return folder
+    }
+
+    @discardableResult
+    func renameFolder(_ id: UUID, to name: String) -> Bool {
+        let renamed = index.renameFolder(id, to: name)
+        save()
+        return renamed
+    }
+
+    func deleteFolder(_ id: UUID) {
+        index.deleteFolder(id)
+        save()
+    }
+
+    /// Alte Zuordnungen zu Lern-Ordnern übernehmen (siehe `adoptFolders`).
+    func adoptFolders(from folders: [Folder]) {
+        var copy = index
+        guard copy.adoptFolders(from: folders.map { (id: $0.id, name: $0.name) }) else { return }
+        index = copy
+        save()
+    }
+
     private func save() {
         index.save(to: indexURL)
     }

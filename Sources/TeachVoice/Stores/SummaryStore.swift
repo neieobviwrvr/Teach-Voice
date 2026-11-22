@@ -36,9 +36,11 @@ final class SummaryStore: ObservableObject {
         directory.appendingPathComponent(summary.fileName)
     }
 
-    /// Kopiert die gewählte Datei in den Ordner und nimmt sie in die Liste auf.
-    func importFile(from source: URL) async throws {
-        let summary = try await Self.copyIntoLibrary(from: source, directory: directory)
+    /// Kopiert die gewählte Datei in den Speicher und nimmt sie in die Liste
+    /// auf, optional gleich in einen Ordner.
+    func importFile(from source: URL, folderId: UUID? = nil) async throws {
+        var summary = try await Self.copyIntoLibrary(from: source, directory: directory)
+        summary.folderId = folderId
         index.add(summary)
         save()
     }
@@ -56,6 +58,35 @@ final class SummaryStore: ObservableObject {
 
     func setFolder(_ id: UUID, folderId: UUID?) {
         index.setFolder(id, folderId: folderId)
+        save()
+    }
+
+    // MARK: - Ordner
+
+    @discardableResult
+    func addFolder(named name: String) -> LocalFolder? {
+        let folder = index.addFolder(named: name)
+        save()
+        return folder
+    }
+
+    @discardableResult
+    func renameFolder(_ id: UUID, to name: String) -> Bool {
+        let renamed = index.renameFolder(id, to: name)
+        save()
+        return renamed
+    }
+
+    func deleteFolder(_ id: UUID) {
+        index.deleteFolder(id)
+        save()
+    }
+
+    /// Alte Zuordnungen zu Lern-Ordnern übernehmen (siehe `adoptFolders`).
+    func adoptFolders(from folders: [Folder]) {
+        var copy = index
+        guard copy.adoptFolders(from: folders.map { (id: $0.id, name: $0.name) }) else { return }
+        index = copy
         save()
     }
 

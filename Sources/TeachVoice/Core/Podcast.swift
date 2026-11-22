@@ -20,9 +20,8 @@ struct Podcast: Codable, Identifiable, Equatable {
     var position: TimeInterval
     /// Bis zum Ende gehört.
     var finishedAt: Date?
-    /// Optional einem Lern-Ordner zugeordnet. Ordner gehören zum gerade
-    /// aktiven Konto (Cloud oder Gast); ein Ordner, der dort nicht existiert,
-    /// wird einfach als "Ohne Ordner" angezeigt.
+    /// Optional in einem eigenen Podcast-Ordner (`LocalFolder`). Ein Ordner,
+    /// den es nicht (mehr) gibt, wird als "Ohne Ordner" angezeigt.
     var folderId: UUID?
 }
 
@@ -30,6 +29,12 @@ struct Podcast: Codable, Identifiable, Equatable {
 /// (`PodcastLibraryTests`). Gespeichert als `podcasts.json` im Podcast-Ordner.
 struct PodcastIndex: Codable, Equatable {
     private(set) var podcasts: [Podcast] = []
+    private(set) var folderList = LocalFolderList()
+
+    enum CodingKeys: String, CodingKey {
+        case podcasts
+        case folderList = "folders"
+    }
 
     /// Neueste zuerst.
     var sorted: [Podcast] {
@@ -83,6 +88,48 @@ struct PodcastIndex: Codable, Equatable {
         }
     }
 
+
+    // MARK: - Ordner
+
+    var folders: [LocalFolder] { folderList.sorted }
+
+    /// `nil` = "Ohne Ordner".
+    func items(inFolder id: UUID?) -> [Podcast] {
+        folderList.items(sorted, inFolder: id) { $0.folderId }
+    }
+
+    @discardableResult
+    mutating func addFolder(named name: String) -> LocalFolder? {
+        folderList.add(named: name)
+    }
+
+    @discardableResult
+    mutating func renameFolder(_ id: UUID, to name: String) -> Bool {
+        folderList.rename(id, to: name)
+    }
+
+    /// Löscht nur den Ordner -- die Einträge wandern nach "Ohne Ordner".
+    mutating func deleteFolder(_ id: UUID) {
+        folderList.remove(id)
+        for index in podcasts.indices where podcasts[index].folderId == id {
+            podcasts[index].folderId = nil
+        }
+    }
+
+    /// Alte Zuordnungen zu Lern-Ordnern als eigene Ordner übernehmen, damit
+    /// durch die Umstellung auf lokale Ordner nichts durcheinanderkommt.
+    @discardableResult
+    mutating func adoptFolders(from known: [(id: UUID, name: String)]) -> Bool {
+        var changed = false
+        for entry in podcasts {
+            guard let id = entry.folderId, !folderList.contains(id),
+                  let match = known.first(where: { $0.id == id }) else { continue }
+            folderList.adopt(id: id, name: match.name)
+            changed = true
+        }
+        return changed
+    }
+
     private mutating func update(_ id: UUID, _ change: (inout Podcast) -> Void) {
         guard let index = podcasts.firstIndex(where: { $0.id == id }) else { return }
         change(&podcasts[index])
@@ -108,6 +155,16 @@ struct PodcastIndex: Codable, Equatable {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(self) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+}
+
+/// Von Hand, weil ältere `podcasts.json` noch keine Ordner enthalten: ohne
+/// `decodeIfPresent` wäre die ganze Liste nach dem Update unlesbar.
+extension PodcastIndex {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        podcasts = try container.decode([Podcast].self, forKey: .podcasts)
+        folderList = try container.decodeIfPresent(LocalFolderList.self, forKey: .folderList) ?? LocalFolderList()
     }
 }
 

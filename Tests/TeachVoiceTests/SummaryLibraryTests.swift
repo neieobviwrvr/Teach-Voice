@@ -1,8 +1,7 @@
 import XCTest
 @testable import TeachVoice
 
-/// Zusammenfassungen: Liste, Suche, Dateiart -- und die Ordner-Gruppierung,
-/// die Podcasts und Zusammenfassungen teilen.
+/// Zusammenfassungen: Liste, Suche, Dateiart.
 final class SummaryLibraryTests: XCTestCase {
 
     private func summary(_ title: String, file: String = "Kapitel3.pdf", folderId: UUID? = nil,
@@ -10,10 +9,6 @@ final class SummaryLibraryTests: XCTestCase {
         let ext = (file as NSString).pathExtension
         return Summary(id: UUID(), title: title, fileName: "\(UUID().uuidString).\(ext)", originalFileName: file,
                        byteSize: byteSize, importedAt: importedAt, folderId: folderId)
-    }
-
-    private func folder(_ name: String) -> Folder {
-        Folder(id: UUID(), userId: UUID(), name: name, position: 0, createdAt: Date(), updatedAt: Date())
     }
 
     func testKindFromExtension() {
@@ -84,27 +79,5 @@ final class SummaryLibraryTests: XCTestCase {
     func testDefaultTitle() {
         XCTAssertEqual(FileImport.defaultTitle(forFileName: "Kapitel_3_final.pdf", fallback: "Zusammenfassung"), "Kapitel 3 final")
         XCTAssertEqual(FileImport.defaultTitle(forFileName: "_.pdf", fallback: "Zusammenfassung"), "Zusammenfassung")
-    }
-
-    // MARK: - Ordner-Gruppierung
-
-    func testGroupsByFolderOrderThenUnassigned() {
-        let a = folder("Lernpsychologie")
-        let b = folder("Statistik")
-        let inB = summary("B1", folderId: b.id)
-        let inA = summary("A1", folderId: a.id)
-        let none = summary("Ohne")
-        let unknownFolder = summary("Fremd", folderId: UUID())
-
-        let sections = FolderGrouping.sections([inB, inA, none, unknownFolder], folders: [a, b]) { $0.folderId }
-        XCTAssertEqual(sections.map(\.title), ["Lernpsychologie", "Statistik", "Ohne Ordner"])
-        XCTAssertEqual(sections.last?.items.map(\.title), ["Ohne", "Fremd"],
-                       "Ordner aus einem anderen Konto zählt als ohne Ordner")
-    }
-
-    func testWithoutAnyFolderThereIsNoHeader() {
-        let sections = FolderGrouping.sections([summary("X"), summary("Y")], folders: [folder("A")]) { $0.folderId }
-        XCTAssertEqual(sections.count, 1)
-        XCTAssertNil(sections.first?.title)
     }
 }

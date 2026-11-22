@@ -62,6 +62,12 @@ enum SummaryKind: Equatable {
 /// gespeichert als `summaries.json`.
 struct SummaryIndex: Codable, Equatable {
     private(set) var summaries: [Summary] = []
+    private(set) var folderList = LocalFolderList()
+
+    enum CodingKeys: String, CodingKey {
+        case summaries
+        case folderList = "folders"
+    }
 
     /// Neueste zuerst.
     var sorted: [Summary] {
@@ -108,6 +114,47 @@ struct SummaryIndex: Codable, Equatable {
         summaries[index].folderId = folderId
     }
 
+    // MARK: - Ordner
+
+    var folders: [LocalFolder] { folderList.sorted }
+
+    /// `nil` = "Ohne Ordner".
+    func items(inFolder id: UUID?) -> [Summary] {
+        folderList.items(sorted, inFolder: id) { $0.folderId }
+    }
+
+    @discardableResult
+    mutating func addFolder(named name: String) -> LocalFolder? {
+        folderList.add(named: name)
+    }
+
+    @discardableResult
+    mutating func renameFolder(_ id: UUID, to name: String) -> Bool {
+        folderList.rename(id, to: name)
+    }
+
+    /// Löscht nur den Ordner -- die Einträge wandern nach "Ohne Ordner".
+    mutating func deleteFolder(_ id: UUID) {
+        folderList.remove(id)
+        for index in summaries.indices where summaries[index].folderId == id {
+            summaries[index].folderId = nil
+        }
+    }
+
+    /// Alte Zuordnungen zu Lern-Ordnern als eigene Ordner übernehmen, damit
+    /// durch die Umstellung auf lokale Ordner nichts durcheinanderkommt.
+    @discardableResult
+    mutating func adoptFolders(from known: [(id: UUID, name: String)]) -> Bool {
+        var changed = false
+        for entry in summaries {
+            guard let id = entry.folderId, !folderList.contains(id),
+                  let match = known.first(where: { $0.id == id }) else { continue }
+            folderList.adopt(id: id, name: match.name)
+            changed = true
+        }
+        return changed
+    }
+
     /// Leere Liste ohne Datei, `nil` bei unlesbarer Datei (dann keine
     /// "verwaisten" Dateien wegräumen, siehe `FileImport.removeOrphans`).
     static func loadValidated(from url: URL) -> SummaryIndex? {
@@ -127,5 +174,15 @@ struct SummaryIndex: Codable, Equatable {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(self) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+}
+
+/// Von Hand, weil ältere `summaries.json` noch keine Ordner enthalten: ohne
+/// `decodeIfPresent` wäre die ganze Liste nach dem Update unlesbar.
+extension SummaryIndex {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        summaries = try container.decode([Summary].self, forKey: .summaries)
+        folderList = try container.decodeIfPresent(LocalFolderList.self, forKey: .folderList) ?? LocalFolderList()
     }
 }

@@ -65,37 +65,3 @@ enum FileImport {
         }
     }
 }
-
-/// Ein Abschnitt "Ordnername + Einträge" für Listen, deren Einträge optional
-/// einem Lern-Ordner zugeordnet sind.
-struct FolderSection<Item: Identifiable>: Identifiable {
-    let id: String
-    let title: String?
-    let items: [Item]
-}
-
-enum FolderGrouping {
-    /// In der Reihenfolge der Ordner, danach "Ohne Ordner" (auch für Ordner,
-    /// die es im aktiven Konto nicht gibt). Ist nichts zugeordnet: ein
-    /// Abschnitt ohne Überschrift.
-    static func sections<Item: Identifiable>(
-        _ items: [Item], folders: [Folder], folderId: (Item) -> UUID?
-    ) -> [FolderSection<Item>] {
-        let knownIds = Set(folders.map(\.id))
-        var result: [FolderSection<Item>] = []
-        for folder in folders {
-            let inFolder = items.filter { folderId($0) == folder.id }
-            if !inFolder.isEmpty {
-                result.append(FolderSection(id: folder.id.uuidString, title: folder.name, items: inFolder))
-            }
-        }
-        let unassigned = items.filter { item in
-            guard let id = folderId(item) else { return true }
-            return !knownIds.contains(id)
-        }
-        if !unassigned.isEmpty {
-            result.append(FolderSection(id: "ohne-ordner", title: result.isEmpty ? nil : "Ohne Ordner", items: unassigned))
-        }
-        return result
-    }
-}
