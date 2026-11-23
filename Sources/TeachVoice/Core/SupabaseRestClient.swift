@@ -34,6 +34,41 @@ enum SupabaseRestClient {
         return try await send(request)
     }
 
+    /// Lädt ALLE Zeilen seitenweise (PostgREST kappt Antworten serverseitig).
+    /// Endet erst bei einer leeren Seite: ein niedrigeres Server-Limit als
+    /// `pageSize` darf nicht wie das Ende der Liste aussehen, sonst gälten die
+    /// restlichen Einträge beim Abgleich als gelöscht.
+    static func selectAll<T: Decodable>(
+        table: String,
+        query: [URLQueryItem] = [],
+        pageSize: Int = 500,
+        accessToken: String
+    ) async throws -> [T] {
+        var all: [T] = []
+        while true {
+            let paging = [
+                URLQueryItem(name: "order", value: "id.asc"),
+                URLQueryItem(name: "limit", value: String(pageSize)),
+                URLQueryItem(name: "offset", value: String(all.count))
+            ]
+            let page: [T] = try await select(table: table, query: query + paging, accessToken: accessToken)
+            if page.isEmpty { return all }
+            all.append(contentsOf: page)
+        }
+    }
+
+    /// Legt die Zeile an oder ersetzt ihre gesendeten Spalten (Konflikt auf `id`).
+    static func upsert<Body: Encodable>(table: String, body: Body, accessToken: String) async throws {
+        var components = URLComponents(url: SupabaseConfig.restURL.appendingPathComponent(table), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "on_conflict", value: "id")]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        applyHeaders(&request, accessToken: accessToken)
+        request.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
+        request.httpBody = try encoder.encode(body)
+        let _: EmptyResponse = try await send(request, allowEmptyBody: true)
+    }
+
     @discardableResult
     static func insert<Body: Encodable, T: Decodable>(
         table: String,

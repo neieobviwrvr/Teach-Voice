@@ -19,6 +19,17 @@
 // (siehe supabase/migrations/0001_init.sql) -- ein einziges Admin-Delete des
 // auth.users-Eintrags räumt dadurch automatisch auch alle Ordner, Unterordner
 // und Karteikarten des Users mit ab, kein manuelles Aufräumen nötig.
+//
+// Ausnahme Storage: Dateien im Bucket `summaries` hängen an keinem
+// Fremdschlüssel und würden das Konto überleben. Deshalb werden sie VOR dem
+// Löschen des Kontos entfernt. Klappt das nicht, bleibt das Konto bestehen und
+// der User kann es erneut versuchen -- sonst gäbe es keinen Weg mehr, die
+// Dateien einem Konto zuzuordnen und zu löschen.
+
+const SUMMARY_BUCKET = "summaries";
+const STORAGE_PAGE_SIZE = 1000;
+/** Sicherung gegen eine Endlosschleife: reicht für 100.000 Dateien. */
+const STORAGE_MAX_PAGES = 100;
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -63,6 +74,13 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Konnte den Account nicht ermitteln." }, 400);
     }
 
+    try {
+      await deleteSummaryFiles(supabaseUrl, serviceRoleKey, userId);
+    } catch (err) {
+      console.error("delete-account: Dateien konnten nicht gelöscht werden", err);
+      return jsonResponse({ error: "Account konnte nicht gelöscht werden. Bitte versuche es gleich noch einmal." }, 500);
+    }
+
     const deleteResp = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
       method: "DELETE",
       headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
@@ -80,6 +98,64 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: `Unerwarteter Fehler beim Löschen: ${message}` }, 500);
   }
 });
+
+/**
+ * Löscht alle Dateien unter `<userId>/` seitenweise. Fehlt der Bucket (Migration
+ * 0017 noch nicht eingespielt), gibt es nichts zu löschen.
+ */
+async function deleteSummaryFiles(supabaseUrl: string, serviceRoleKey: string, userId: string): Promise<void> {
+  const headers = {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    "Content-Type": "application/json",
+  };
+
+  for (let page = 0; page < STORAGE_MAX_PAGES; page++) {
+    // Immer ab Offset 0: die vorige Seite ist da schon gelöscht.
+    const listResp = await fetch(`${supabaseUrl}/storage/v1/object/list/${SUMMARY_BUCKET}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prefix: userId, limit: STORAGE_PAGE_SIZE, offset: 0 }),
+    });
+    if (!listResp.ok) {
+      const text = await listResp.text();
+      if (isBucketMissing(listResp.status, text)) return;
+      throw new Error(`Liste fehlgeschlagen (${listResp.status})`);
+    }
+
+    const entries = await listResp.json() as Array<{ name?: string }>;
+    const paths = entries
+      .map((entry) => entry.name)
+      .filter((name): name is string => typeof name === "string" && name.length > 0)
+      .map((name) => `${userId}/${name}`);
+    if (paths.length === 0) return;
+
+    const removeResp = await fetch(`${supabaseUrl}/storage/v1/object/${SUMMARY_BUCKET}`, {
+      method: "DELETE",
+      headers,
+      body: JSON.stringify({ prefixes: paths }),
+    });
+    if (!removeResp.ok) {
+      throw new Error(`Löschen fehlgeschlagen (${removeResp.status})`);
+    }
+    const removed = await removeResp.json() as unknown[];
+    if (!Array.isArray(removed) || removed.length === 0) {
+      throw new Error("Löschen hat keine Datei entfernt");
+    }
+  }
+  throw new Error("Zu viele Dateien");
+}
+
+/** Storage meldet einen fehlenden Bucket teils als HTTP 400 mit Code 404 im Body. */
+function isBucketMissing(status: number, body: string): boolean {
+  if (status === 404) return true;
+  try {
+    const parsed = JSON.parse(body);
+    return String(parsed?.statusCode) === "404" && /bucket/i.test(String(parsed?.message ?? parsed?.error ?? ""));
+  } catch {
+    return false;
+  }
+}
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {

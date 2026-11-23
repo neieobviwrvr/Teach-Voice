@@ -27,7 +27,8 @@ struct TeachVoiceApp: App {
     // Lern-Audio ihn zuverlässig pausieren kann.
     @StateObject private var podcasts: PodcastStore
     @StateObject private var podcastPlayer: PodcastPlayer
-    // Zusammenfassungen (Tab "Zusammenfassungen"): ebenfalls nur auf dem Gerät.
+    // Zusammenfassungen (Tab "Zusammenfassungen"): lokal zuerst, mit Konto
+    // zusätzlich in Supabase. `RootView` reicht das Konto durch.
     @StateObject private var summaries: SummaryStore
     // Tab-Auswahl + Dateien aus dem Teilen-Menü anderer Apps (WhatsApp …).
     @StateObject private var router: AppRouter

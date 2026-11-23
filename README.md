@@ -26,7 +26,9 @@ Podcasts und Zusammenfassungen lassen sich direkt aus **WhatsApp, Mail, Safari o
 
 ## Zusammenfassungen
 
-Dritter Tab **„Zusammenfassungen“**: fertige Zusammenfassungen als Dateien – PDF, Word, PowerPoint, Pages/Keynote, Text/Markdown oder Bilder – über „+“ aus der Dateien-App übernehmen und direkt in der App ansehen (Vorschau mit Teilen, Suchen im PDF und Markieren). Alles bleibt **nur auf diesem iPhone** (kein Supabase); anders als die Podcasts sind die Zusammenfassungen im iCloud-Backup enthalten, weil sie klein sind und oft die eigene Arbeit. Suche über den Titel, **eigene Ordner** (Ordner-Symbol oben), umbenennen, löschen. Wird ein Ordner gelöscht, bleiben die Dateien darin erhalten und stehen danach unter „Ohne Ordner“.
+Dritter Tab **„Zusammenfassungen“**: fertige Zusammenfassungen als Dateien – PDF, Word, PowerPoint, Pages/Keynote, Text/Markdown oder Bilder – über „+“ aus der Dateien-App übernehmen und direkt in der App ansehen (Vorschau mit Teilen, Suchen im PDF und Markieren). Suche über den Titel, **eigene Ordner** (Ordner-Symbol oben), umbenennen, löschen. Wird ein Ordner gelöscht, bleiben die Dateien darin erhalten und stehen danach unter „Ohne Ordner“.
+
+**Auf allen Geräten:** Mit Konto liegen Dateien, Titel und Ordner zusätzlich in Supabase (privater Speicher, nur das eigene Konto hat Zugriff, höchstens 50 MB pro Datei). Auf einem anderen Gerät erscheint die Liste sofort, die Datei selbst wird erst beim Öffnen geladen und bleibt danach offline verfügbar. Ohne Netz funktioniert alles weiter, Änderungen werden nachgeholt. Löschen gilt für alle Geräte. Im **Gastmodus** bleibt alles nur auf diesem iPhone. Dateien aus dem Gastmodus oder von vor der Cloud-Funktion wandern nur per Tipp auf „In die Cloud übernehmen“ ins Konto.
 
 ## Bewertung im Sprach-Modus (Zielnote)
 

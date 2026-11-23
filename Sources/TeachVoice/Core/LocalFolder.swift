@@ -1,8 +1,9 @@
 import Foundation
 
-/// Ein Ordner, der nur auf diesem iPhone existiert. Podcasts und
-/// Zusammenfassungen haben jeweils ihre EIGENEN Ordner (Simons Entscheidung
-/// 2026-11-22) -- unabhängig von den Lern-Ordnern und nie in Supabase.
+/// Ein eigener Ordner eines Tabs. Podcasts und Zusammenfassungen haben jeweils
+/// ihre EIGENEN Ordner (Simons Entscheidung 2026-11-22), unabhängig von den
+/// Lern-Ordnern. Podcast-Ordner bleiben auf dem iPhone, die Ordner der
+/// Zusammenfassungen werden im Cloud-Modus mitsynchronisiert (`SummaryStore`).
 struct LocalFolder: Codable, Identifiable, Hashable {
     let id: UUID
     var name: String
@@ -65,6 +66,16 @@ struct LocalFolderList: Codable, Equatable {
     mutating func adopt(id: UUID, name: String, at date: Date = Date()) {
         guard !contains(id) else { return }
         folders.append(LocalFolder(id: id, name: name, createdAt: date))
+    }
+
+    /// Übernimmt einen Stand vom Server. Ohne Namensprüfung: zwei Geräte
+    /// können offline denselben Namen vergeben haben.
+    mutating func upsert(_ folder: LocalFolder) {
+        if let index = folders.firstIndex(where: { $0.id == folder.id }) {
+            folders[index] = folder
+        } else {
+            folders.append(folder)
+        }
     }
 
     /// Einträge eines Ordners. `nil` = "Ohne Ordner", dazu zählen auch

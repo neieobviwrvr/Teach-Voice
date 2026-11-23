@@ -8,6 +8,7 @@ struct ProfileView: View {
     let mode: LibraryMode
 
     @EnvironmentObject private var auth: AuthManager
+    @EnvironmentObject private var summaries: SummaryStore
     @Environment(\.dismiss) private var dismiss
 
     // Simon: "einen Button hin, der diesen speziellen User komplett löscht.
@@ -138,8 +139,11 @@ struct ProfileView: View {
     private func deleteAccount() async {
         isDeletingAccount = true
         defer { isDeletingAccount = false }
+        // Vor dem Löschen merken: danach gibt es keine Sitzung mehr.
+        let userId = auth.session?.userId
         do {
             try await auth.deleteAccount()
+            if let userId { summaries.removeLocalCopy(forUser: userId) }
             dismiss()
         } catch let error as APIError {
             deleteAccountError = error.errorDescription

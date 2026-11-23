@@ -4,6 +4,8 @@ struct RootView: View {
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var transcriber: WhisperTranscriber
+    @EnvironmentObject private var summaries: SummaryStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -42,13 +44,31 @@ struct RootView: View {
         // die einmalige CoreML-Modell-Kompilierung soll idealerweise schon
         // erledigt sein, während man noch durch die Ordner navigiert.
         .task { await transcriber.prepareIfNeeded() }
+        // Zusammenfassungen folgen dem Konto (Gast = nur der Gerätebestand)
+        // und gleichen sich ab, sobald die App wieder im Vordergrund ist.
+        .task {
+            useSummaryAccount()
+            summaries.startNetworkMonitoring()
+        }
+        .onChange(of: auth.session?.userId) { _, _ in useSummaryAccount() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { summaries.requestSync() }
+        }
+    }
+
+    private func useSummaryAccount() {
+        if let userId = auth.session?.userId {
+            summaries.useAccount(RemoteSummaryCloud(auth: auth, userId: userId))
+        } else {
+            summaries.useAccount(nil)
+        }
     }
 }
 
 /// Tab-Leiste unten (seit 2026-11-20): "Lernen" = der bisherige Startscreen,
-/// "Podcasts" = eigene Audiodateien, "Zusammenfassungen" = fertige
-/// Zusammenfassungen als Dateien -- beides nur auf diesem iPhone. Während einer
-/// Lern-Session ist die Leiste ausgeblendet (`StudySessionView`), damit man
+/// "Podcasts" = eigene Audiodateien (nur auf diesem iPhone),
+/// "Zusammenfassungen" = fertige Zusammenfassungen als Dateien (mit Konto auf
+/// allen Geräten). Während einer Lern-Session ist die Leiste ausgeblendet (`StudySessionView`), damit man
 /// nicht mitten in der Abfrage den Tab wechselt.
 struct MainTabView: View {
     let mode: LibraryMode

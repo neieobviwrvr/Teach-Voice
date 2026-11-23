@@ -4,10 +4,10 @@ import UniformTypeIdentifiers
 
 /// Tab "Zusammenfassungen" (Simons Wunsch 2026-11-20): fertige
 /// Zusammenfassungen als Dateien (PDF, Word, PowerPoint, Text, Bilder) aus
-/// der Dateien-App übernehmen und in der App ansehen. Nur auf diesem iPhone
-/// (`SummaryStore`), kein Supabase. Anzeige über QuickLook -- dort gibt es
-/// auch Teilen, Suchen im PDF und Markieren. Eigene Ordner nur für diesen
-/// Tab (`LocalFolder`, Simon 2026-11-22).
+/// der Dateien-App übernehmen und in der App ansehen. Mit Konto auf allen
+/// Geräten abrufbar, im Gastmodus nur auf diesem Gerät (`SummaryStore`).
+/// Anzeige über QuickLook -- dort gibt es auch Teilen, Suchen im PDF und
+/// Markieren. Eigene Ordner nur für diesen Tab (`LocalFolder`, Simon 2026-11-22).
 ///
 /// Import und Vorschau hängen EINMAL am Stack, nicht an jedem Bildschirm:
 /// mehrere `.fileImporter` in derselben Hierarchie stören sich.
@@ -21,6 +21,7 @@ struct SummaryListView: View {
     @State private var importCount = 0
     @State private var importError: String?
     @State private var previewURL: URL?
+    @State private var openError: String?
 
     /// Was QuickLook zeigen kann und wofür man Zusammenfassungen braucht.
     private static let importTypes: [UTType] = [
@@ -54,8 +55,31 @@ struct SummaryListView: View {
         } message: {
             Text(importError ?? "")
         }
+        .alert("Datei konnte nicht geöffnet werden", isPresented: hasOpenError) {
+            Button("OK", role: .cancel) { openError = nil }
+        } message: {
+            Text(openError ?? "")
+        }
+        .overlay(alignment: .top) { downloadHint }
+        .animation(.easeOut(duration: 0.2), value: summaries.downloadingId)
         // Alte Zuordnungen zu Lern-Ordnern bleiben als eigene Ordner erhalten.
         .task(id: library.folders) { summaries.adoptFolders(from: library.folders) }
+    }
+
+    @ViewBuilder
+    private var downloadHint: some View {
+        if summaries.downloadingId != nil {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Datei wird geladen…")
+                    .font(.footnote)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.top, 4)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 
     private func screen(folderId: UUID?) -> some View {
@@ -66,14 +90,40 @@ struct SummaryListView: View {
                 importFolderId = folderId
                 showImporter = true
             },
-            onOpen: { summary in
-                previewURL = summaries.fileURL(for: summary)
-            }
+            onOpen: { summary in openSummary(summary) },
+            onMoveToCloud: { moveToCloud() }
         )
+    }
+
+    /// Dateien von anderen Geräten werden erst hier geladen.
+    private func openSummary(_ summary: Summary) {
+        guard summaries.downloadingId == nil else { return }
+        Task {
+            do {
+                previewURL = try await summaries.localFile(for: summary)
+            } catch {
+                openError = error.localizedDescription
+            }
+        }
+    }
+
+    private func moveToCloud() {
+        Task {
+            let failed = await summaries.moveDeviceEntriesToCloud(adopting: library.folders)
+            if failed > 0 {
+                importError = failed == 1
+                    ? "1 Datei konnte nicht übernommen werden. Sie bleibt auf diesem iPhone."
+                    : "\(failed) Dateien konnten nicht übernommen werden. Sie bleiben auf diesem iPhone."
+            }
+        }
     }
 
     private var hasImportError: Binding<Bool> {
         Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })
+    }
+
+    private var hasOpenError: Binding<Bool> {
+        Binding(get: { openError != nil }, set: { if !$0 { openError = nil } })
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
@@ -109,6 +159,7 @@ private struct SummaryFolderScreen: View {
     let importCount: Int
     let onImport: () -> Void
     let onOpen: (Summary) -> Void
+    let onMoveToCloud: () -> Void
 
     @EnvironmentObject private var summaries: SummaryStore
 
@@ -177,6 +228,7 @@ private struct SummaryFolderScreen: View {
                     }
                 }
             }
+            cloudNotices
             if !visibleFolders.isEmpty {
                 Section("Ordner") {
                     ForEach(visibleFolders) { folder in
@@ -201,7 +253,64 @@ private struct SummaryFolderScreen: View {
                 }
             }
         }
+        .refreshable { await summaries.syncNow() }
         .overlay { emptyState }
+    }
+
+    /// Hinweise oben in der Liste, nur auf der obersten Ebene.
+    @ViewBuilder
+    private var cloudNotices: some View {
+        if isRoot, !isSearching {
+            if summaries.isCloudMode, summaries.hasDeviceEntries {
+                Section {
+                    deviceEntriesBanner
+                }
+            }
+            if let problem = summaries.syncError {
+                Section {
+                    Label(problem, systemImage: "exclamationmark.icloud")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// Dateien aus der Zeit vor der Cloud oder aus dem Gastmodus gehen nie von
+    /// selbst ins Konto, nur mit diesem Tipp.
+    private var deviceEntriesBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(deviceEntriesTitle, systemImage: "iphone")
+                .font(.subheadline.weight(.semibold))
+            Text("Übernimm sie in dein Konto, dann sind sie auf all deinen Geräten abrufbar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button(action: onMoveToCloud) {
+                if summaries.isMovingToCloud {
+                    ProgressView()
+                } else {
+                    Text("In die Cloud übernehmen")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(summaries.isMovingToCloud)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var deviceEntriesTitle: String {
+        let files = summaries.deviceFileCount
+        if files == 1 { return "1 Datei liegt nur auf diesem iPhone" }
+        if files > 1 { return "\(files) Dateien liegen nur auf diesem iPhone" }
+        let folders = summaries.deviceFolderCount
+        return folders == 1 ? "1 Ordner liegt nur auf diesem iPhone" : "\(folders) Ordner liegen nur auf diesem iPhone"
+    }
+
+    private var emptyStateHint: String {
+        let base = "Tippe auf +, um fertige Zusammenfassungen aus der Dateien-App zu übernehmen – PDF, Word, PowerPoint, Text oder Bilder."
+        return summaries.isCloudMode
+            ? "\(base) Sie sind danach auf all deinen Geräten abrufbar."
+            : "\(base) Sie liegen nur auf diesem iPhone."
     }
 
     @ViewBuilder
@@ -209,11 +318,11 @@ private struct SummaryFolderScreen: View {
         if importCount == 0 {
             if isSearching, items.isEmpty, visibleFolders.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if isRoot, !isSearching, summaries.summaries.isEmpty, allFolders.isEmpty {
+            } else if isRoot, !isSearching, summaries.summaries.isEmpty, allFolders.isEmpty, !summaries.hasDeviceEntries {
                 ContentUnavailableView {
                     Label("Noch keine Zusammenfassungen", systemImage: "doc.text")
                 } description: {
-                    Text("Tippe auf +, um fertige Zusammenfassungen aus der Dateien-App zu übernehmen – PDF, Word, PowerPoint, Text oder Bilder. Sie liegen nur auf diesem iPhone.")
+                    Text(emptyStateHint)
                 } actions: {
                     Button("Datei importieren", action: onImport)
                         .buttonStyle(.borderedProminent)
@@ -232,7 +341,11 @@ private struct SummaryFolderScreen: View {
 
     private var storageFooter: String {
         let size = ByteCountFormatter.string(fromByteCount: summaries.totalBytes, countStyle: .file)
-        return "Belegt: \(size). Nur auf diesem iPhone."
+        guard summaries.isCloudMode else { return "Belegt: \(size). Nur auf diesem iPhone." }
+        let waiting = summaries.index.pendingUploads.count
+        let base = "Insgesamt \(size), auf all deinen Geräten abrufbar."
+        guard waiting > 0 else { return base }
+        return waiting == 1 ? "\(base) 1 Datei wird noch hochgeladen." : "\(base) \(waiting) Dateien werden noch hochgeladen."
     }
 
     private func folderRow(_ folder: LocalFolder) -> some View {
@@ -270,10 +383,27 @@ private struct SummaryFolderScreen: View {
     private func detailText(for summary: Summary) -> String {
         let size = ByteCountFormatter.string(fromByteCount: summary.byteSize, countStyle: .file)
         let date = summary.importedAt.formatted(date: .numeric, time: .omitted)
-        let base = "\(summary.kind.label) · \(size) · \(date)"
+        let isLocalOnly = summaries.availability(of: summary) == .tooLargeForCloud
+        let base = "\(summary.kind.label) · \(size) · \(date)" + (isLocalOnly ? " · nur auf diesem iPhone" : "")
         guard isRoot, isSearching, let id = summary.folderId,
               let folder = summaries.index.folderList.folder(id) else { return base }
         return "\(folder.name) · \(base)"
+    }
+
+    /// Wo die Datei liegt: Cloud, offline verfügbar, wartet aufs Hochladen.
+    @ViewBuilder
+    private func statusIcon(for summary: Summary) -> some View {
+        if summaries.downloadingId == summary.id {
+            ProgressView()
+        } else {
+            let availability = summaries.availability(of: summary)
+            if let symbol = availability.symbol {
+                Image(systemName: symbol)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(availability.label)
+            }
+        }
     }
 
     private func row(_ summary: Summary) -> some View {
@@ -294,6 +424,8 @@ private struct SummaryFolderScreen: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 8)
+                statusIcon(for: summary)
             }
             .padding(.vertical, 2)
         }
@@ -363,7 +495,9 @@ private struct SummaryFolderScreen: View {
                 }
                 Button("Abbrechen", role: .cancel) { deleting = nil }
             } message: { summary in
-                Text("„\(summary.title)“ wird von diesem iPhone gelöscht. Das Original in der Dateien-App bleibt erhalten.")
+                Text(summaries.isCloudMode
+                     ? "„\(summary.title)“ wird auf all deinen Geräten gelöscht. Das Original in der Dateien-App bleibt erhalten."
+                     : "„\(summary.title)“ wird von diesem iPhone gelöscht. Das Original in der Dateien-App bleibt erhalten.")
             }
     }
 
