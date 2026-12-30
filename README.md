@@ -2,7 +2,7 @@
 
 iOS-App (SwiftUI) für sprachbasiertes Karteikarten-Lernen an der Uni:
 - **TTS**: Frage wird primär mit einer Google-Cloud-WaveNet-Stimme vorgelesen (Edge Function `text-to-speech`, mit hartem Ausgabendeckel). Die HD-Stimmen (Chirp 3 HD) gibt es nur für freigeschaltete Konten, geprüft auf dem Server. Ohne Netz oder bei Problemen springt `AVSpeechSynthesizer` ein (nativ, offline, kostenlos).
-- **STT**: Antwort wird per **Whisper-base** (lokal, on-device via [WhisperKit](https://github.com/argmaxinc/WhisperKit)/CoreML) transkribiert – kein Server-Roundtrip für die Spracherkennung.
+- **STT**: Antwort wird per **Whisper-base** (lokal, on-device via [WhisperKit](https://github.com/argmaxinc/WhisperKit)/CoreML) transkribiert – kein Server-Roundtrip für die Spracherkennung. Sie läuft schon in den Sprechpausen mit, damit nach dem Abschicken kaum noch Wartezeit bleibt.
 - **Backend**: [Supabase](https://supabase.com) (Postgres + Auth) – Ordner, Unterordner und Karteikarten sind je Nutzer isoliert (Row Level Security).
 
 ## Lernmodi
