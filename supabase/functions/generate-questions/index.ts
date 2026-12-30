@@ -24,7 +24,10 @@ import { checkRateLimit, resolveIdentity } from "../_shared/rateLimit.ts";
 import { openAICostUsd, parseOpenAIUsage } from "../_shared/apiPricing.ts";
 import { logApiUsage } from "../_shared/usageLog.ts";
 
-const OPENAI_MODEL = "gpt-4o-mini";
+const OPENAI_MODEL = "gpt-6-luna";
+// Muss gesetzt sein: ohne Angabe denkt Luna auf Stufe "medium" nach. Das
+// dauert deutlich länger, und mit Nachdenken lehnt die API `temperature` ab.
+const OPENAI_REASONING_EFFORT = "none";
 const MAX_QUESTIONS_CEILING = 25; // höchste Auswahl im PDF-Import ("Viele", PDFImportView); kein Kartenlimit mehr
 const MAX_TEXT_LENGTH = 80_000; // muss mit PDFTextExtractor.characterCap (Swift) übereinstimmen
 // 40 statt anfangs 20: eine ganze Vorlesung wochenweise als eigene
@@ -144,6 +147,7 @@ async function callOpenAI(prompt: string, identity: string): Promise<string> {
       },
       body: JSON.stringify({
         model: OPENAI_MODEL,
+        reasoning_effort: OPENAI_REASONING_EFFORT,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
         response_format: { type: "json_object" },

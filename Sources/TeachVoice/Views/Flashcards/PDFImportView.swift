@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// PDF-Import: bis zu 2 PDFs (aktuell für jeden Account gleich, siehe
-/// `AuthManager.isPaidUser`) auswählen -> Text wird on-device extrahiert
+/// PDF-Import: bis zu 2 PDFs (für jeden Account gleich, siehe
+/// `maxPDFCount`) auswählen -> Text wird on-device extrahiert
 /// (`PDFTextExtractor`, reiner Text, siehe dortige Doku zur Bild-Einschränkung)
 /// -> GPT generiert bis zu N Frage+Musterantwort-Vorschläge pro Datei ->
 /// User wählt per Checkbox aus -> ein KOMPLETT NEUER Unterordner wird
@@ -38,8 +38,8 @@ struct PDFImportView: View {
     /// leeren Unterordner an.
     @State private var createdSubfolder: Subfolder?
 
-    // Aktuell für jeden Account gleich – es gibt noch keine echte
-    // Bezahlfunktion (siehe AuthManager.isPaidUser).
+    // Bewusst für jeden Account gleich, auch für freigeschaltete
+    // (`AuthManager.isPaidUser` gibt bisher nur die HD-Stimmen frei).
     private let maxPDFCount = 2
     private let maxFileSizeBytes = 50 * 1024 * 1024
 

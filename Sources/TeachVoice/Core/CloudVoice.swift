@@ -29,6 +29,16 @@ struct CloudVoice: Identifiable, Hashable {
 
     var beschreibung: String { "\(klasse.rawValue) · \(geschlecht.anzeige)" }
 
+    /// HD-Stimmen gibt es nur für freigeschaltete Konten (`AuthManager.isPaidUser`).
+    /// Durchgesetzt wird das auf dem Server, die App fragt sie gar nicht erst an.
+    var istHD: Bool { klasse == .chirp3HD }
+
+    /// Diese Stimme, oder die Standardstimme, solange HD nicht freigeschaltet
+    /// ist. Die gespeicherte Wahl bleibt, gilt also nach dem Freischalten sofort.
+    func erlaubt(hdFrei: Bool) -> CloudVoice {
+        istHD && !hdFrei ? .standard : self
+    }
+
     /// Bisherige Stimme -- Standard, solange nichts anderes gewählt ist.
     static let standard = CloudVoice(id: "de-DE-Wavenet-G", name: "WaveNet G", klasse: .wavenet, geschlecht: .weiblich)
 

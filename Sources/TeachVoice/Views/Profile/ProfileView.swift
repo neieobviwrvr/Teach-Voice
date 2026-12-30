@@ -29,7 +29,9 @@ struct ProfileView: View {
 
     private var voiceSummary: String {
         switch speechSource {
-        case .google: return "Google · \(CloudVoice.mitID(googleVoiceID)?.name ?? CloudVoice.standard.name)"
+        case .google:
+            let voice = CloudVoice.mitID(googleVoiceID) ?? .standard
+            return "Google · \(voice.erlaubt(hdFrei: auth.isPaidUser).name)"
         case .iphone: return "iPhone-Stimme"
         }
     }

@@ -48,6 +48,15 @@ final class DeckStatusTests: XCTestCase {
         XCTAssertEqual(status.learnedFraction, 0.5, accuracy: 0.0001)
     }
 
+    func testWrongAnsweredCardIsNotLearnedButStaysDue() {
+        var card = newCard()
+        card.apply(FSRSScheduler.review(card.fsrsState, rating: .again, now: now.addingTimeInterval(-3_600), calendar: calendar).state)
+        let status = DeckStatus(cards: [card], now: now)
+        XCTAssertEqual(status.gelernt, 0)
+        XCTAssertEqual(status.wiederholen, 1)
+        XCTAssertEqual(status.neu, 0)
+    }
+
     /// Die Zahl auf dem Startscreen muss genau die Runde sein, die startet --
     /// auch für Karten aus dem alten Box-System (fällig, aber ohne FSRS-Stand).
     func testTodayMatchesTheCardsASessionStartsWith() {

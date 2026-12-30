@@ -42,6 +42,47 @@ final class LearningStatsTests: XCTestCase {
         XCTAssertNil(stats.exam)
     }
 
+    /// Simons Fall: 3 von 111 Karten abgefragt, alle "Falsch" -- früher stand
+    /// dort "Du weißt gerade etwa 3 %".
+    func testWrongAnswersNeverCountAsKnown() {
+        let wrong = (0..<3).map { _ in reviewedCard([.again]) }
+        let new = (0..<108).map { _ in newCard() }
+        let stats = LearningStats.compute(cards: wrong + new, examDate: noon(20), now: noon(0), calendar: utc)
+        XCTAssertEqual(stats.knownNow, 0)
+        XCTAssertNil(stats.knownNowLearned)
+        XCTAssertEqual(stats.learned, 0)
+        XCTAssertEqual(stats.forgotten, 3)
+        XCTAssertEqual(stats.new, 108)
+        XCTAssertEqual(stats.dueToday, 3, "Falsche Karten bleiben heute dran")
+        XCTAssertEqual(stats.exam?.withoutReview, 0)
+
+        // Auch am nächsten Tag noch 0 %, solange nichts gewusst wurde.
+        XCTAssertEqual(LearningStats.compute(cards: wrong, examDate: nil, now: noon(1), calendar: utc).knownNow, 0)
+    }
+
+    func testCardCountsAgainOnceItWasKnown() {
+        for rating in [FSRSRating.hard, .good, .easy] {
+            let state = reviewedCard([.again, rating]).fsrsState
+            XCTAssertFalse(state.isForgotten, "\(rating)")
+        }
+        XCTAssertTrue(reviewedCard([.good, .again]).fsrsState.isForgotten)
+        XCTAssertFalse(newCard().fsrsState.isForgotten)
+
+        let stats = LearningStats.compute(cards: [reviewedCard([.again, .good])], examDate: nil, now: noon(0), calendar: utc)
+        XCTAssertEqual(stats.learned, 1)
+        XCTAssertEqual(stats.forgotten, 0)
+        XCTAssertEqual(stats.knownNow, 1, accuracy: 1e-12)
+    }
+
+    /// Karte, die heute nacheinander so bewertet wurde (über die echte Planung).
+    private func reviewedCard(_ ratings: [FSRSRating]) -> Flashcard {
+        var card = newCard()
+        for rating in ratings {
+            card.apply(FSRSScheduler.review(card.fsrsState, rating: rating, now: noon(0), calendar: utc).state)
+        }
+        return card
+    }
+
     func testDueCounts() {
         let overdue = learnedCard(stability: 3, lastReview: noon(-5), due: noon(-2))
         let dueToday = learnedCard(stability: 3, lastReview: noon(-3), due: utc.date(byAdding: .hour, value: -8, to: noon(0))!)

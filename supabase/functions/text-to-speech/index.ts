@@ -14,8 +14,11 @@
 // "Training Restriction" in den Service Specific Terms belegt, nicht nur
 // vermutet) und danach $4/1 Mio. Zeichen.
 //
-// Bewusst ZUSTANDSLOS wie grade-answer/generate-questions: kein DB-Zugriff,
-// funktioniert identisch für Cloud- und Gastkarten. Caching passiert
+// HD-Stimmen (Chirp 3 HD) gibt es nur für freigeschaltete Konten (Simon,
+// 2026-12-30), geprüft in _shared/entitlement.ts. WaveNet bleibt für alle frei.
+//
+// Sonst bewusst ZUSTANDSLOS wie grade-answer/generate-questions: kein Zugriff
+// auf Karten, funktioniert identisch für Cloud- und Gastkarten. Caching passiert
 // CLIENT-seitig (AudioFileCache.swift, Hash aus Text+Stimme) -- gleiches
 // Lazy-Caching-Prinzip wie bei den Kernelementen: dieselbe Frage wird bei
 // Spaced Repetition oft wiederholt vorgelesen, aber nur beim ersten Mal
@@ -31,6 +34,7 @@
 
 import { checkRateLimit, resolveIdentity } from "../_shared/rateLimit.ts";
 import { checkAndReserveGoogleCloudSpend } from "../_shared/cloudSpendGuard.ts";
+import { checkPaidAccess } from "../_shared/entitlement.ts";
 import { TTS_PRICE_PER_MILLION_CHARS_USD, type TtsPriceClass } from "../_shared/apiPricing.ts";
 import { logApiUsage, type UsageStatus } from "../_shared/usageLog.ts";
 
@@ -63,6 +67,9 @@ const ALLOWED_VOICES: Record<string, TtsPriceClass> = {
   "de-DE-Chirp3-HD-Schedar": "chirp3_hd",
   "de-DE-Chirp3-HD-Umbriel": "chirp3_hd",
 };
+// Nur diese Preisklasse ist für alle frei. Jede andere (auch eine künftige)
+// braucht ein freigeschaltetes Konto.
+const FREE_PRICE_CLASS: TtsPriceClass = "wavenet";
 // Ältere App-Versionen schicken keine Stimme mit -> bisherige Stimme.
 const DEFAULT_VOICE = "de-DE-Wavenet-G";
 // Sprechtempo (1.0 = normal). Bewusst enger als Googles Spanne, damit aus
@@ -129,6 +136,17 @@ Deno.serve(async (req: Request) => {
     if (typeof speakingRate !== "number" || !Number.isFinite(speakingRate) ||
         speakingRate < MIN_SPEAKING_RATE || speakingRate > MAX_SPEAKING_RATE) {
       return jsonResponse({ error: `speakingRate muss zwischen ${MIN_SPEAKING_RATE} und ${MAX_SPEAKING_RATE} liegen.` }, 400);
+    }
+
+    // Vor dem Kostendeckel, damit gesperrte Anfragen kein Budget reservieren.
+    if (priceClass !== FREE_PRICE_CLASS) {
+      const access = await checkPaidAccess(req, identity);
+      if (access === "unavailable") {
+        return jsonResponse({ error: "HD-Stimme vorübergehend nicht verfügbar. Bitte in Kürze erneut versuchen." }, 503);
+      }
+      if (access === "locked") {
+        return jsonResponse({ error: "HD-Stimmen gibt es nur für freigeschaltete Konten." }, 403);
+      }
     }
 
     // Harter, sofort wirksamer Ausgaben-Deckel -- Simons ausdrückliche

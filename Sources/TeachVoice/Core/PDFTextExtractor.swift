@@ -3,10 +3,10 @@ import PDFKit
 /// Extrahiert reinen Text aus einem PDF für den PDF-Import (`PDFImportView`),
 /// seitenweise über `PDFKit` (nativ, on-device, keine dritte Abhängigkeit).
 ///
-/// Die Zeichen-Obergrenze ist bewusst NICHT primär ein Kosten-Schutz (GPT-4o-mini
+/// Die Zeichen-Obergrenze ist bewusst NICHT primär ein Kosten-Schutz (das Modell
 /// ist pro Token günstig genug, dass das kaum ins Gewicht fällt) – der eigentliche
-/// Grund ist, dass ein wirklich langer, ungekappter Text das 128K-Token-
-/// Kontextfenster sprengen und die Anfrage schlicht scheitern lassen würde.
+/// Grund war das 128K-Token-Kontextfenster des ersten Modells: ein wirklich langer
+/// Text hätte es gesprengt und die Anfrage scheitern lassen. GPT-6 Luna fasst mehr.
 /// Getestet an einem echten 19-seitigen Vorlesungs-PDF (1,8MB -> 21.616
 /// extrahierte Zeichen) – 80.000 Zeichen decken damit deutlich umfangreichere
 /// Foliensätze komfortabel ab, ohne in Kontext-Nähe zu kommen.

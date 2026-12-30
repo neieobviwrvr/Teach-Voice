@@ -450,9 +450,9 @@ function renderCosts(data, config) {
 
   // Untertitel: seit wann gemessen wird, und was die Zahlen sind
   const tp = config.tts_price_per_million_chars_usd || {};
-  const op = (config.openai_price_per_million_tokens_usd || {})["gpt-4o-mini"];
+  const op = (config.openai_price_per_million_tokens_usd || {})["gpt-6-luna"];
   const priceText = `Schätzung aus Listenpreisen (WaveNet ${usd(tp.wavenet)}, Chirp 3 HD ${usd(tp.chirp3_hd)} pro 1 Mio. Zeichen`
-    + (op ? `; gpt-4o-mini ${usd(op.input)} / ${usd(op.cachedInput)} / ${usd(op.output)} pro 1 Mio. Token Input/Cache/Output` : "")
+    + (op ? `; gpt-6-luna ${usd(op.input)} / ${usd(op.cachedInput)} / ${usd(op.output)} pro 1 Mio. Token Input/Cache/Output` : "")
     + "), ohne Freikontingent. Offizielle Zahlen: Google-Cloud-Konsole und OpenAI-Usage-Dashboard.";
   $("costsSub").textContent = data.measuring_since
     ? `Gemessen seit ${dateTime(data.measuring_since)}. ${priceText}`
@@ -745,9 +745,9 @@ function demoPayload(nDays) {
     const extractions = Math.round(gradings * rnd() * 0.25);
     usageDaily.push({ day, provider: "google_tts", price_class: "chirp3_hd", operation: "tts", calls: Math.round(chirpChars / 70), failed: 0, characters: chirpChars, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cost_usd: chirpChars * 30e-6 });
     if (waveChars) usageDaily.push({ day, provider: "google_tts", price_class: "wavenet", operation: "tts", calls: Math.round(waveChars / 70), failed: 0, characters: waveChars, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cost_usd: waveChars * 4e-6 });
-    usageDaily.push({ day, provider: "openai", price_class: "gpt-4o-mini", operation: "grading", calls: gradings, failed: 0, characters: 0, input_tokens: gradings * 950, cached_input_tokens: gradings * 300, output_tokens: gradings * 140, cost_usd: gradings * (650 * 0.15 + 300 * 0.075 + 140 * 0.6) / 1e6 });
-    if (extractions) usageDaily.push({ day, provider: "openai", price_class: "gpt-4o-mini", operation: "extraction", calls: extractions, failed: 0, characters: 0, input_tokens: extractions * 1100, cached_input_tokens: 0, output_tokens: extractions * 120, cost_usd: extractions * (1100 * 0.15 + 120 * 0.6) / 1e6 });
-    if (i % 9 === 3) usageDaily.push({ day, provider: "openai", price_class: "gpt-4o-mini", operation: "question_generation", calls: 1, failed: 0, characters: 0, input_tokens: 21000, cached_input_tokens: 0, output_tokens: 2600, cost_usd: (21000 * 0.15 + 2600 * 0.6) / 1e6 });
+    usageDaily.push({ day, provider: "openai", price_class: "gpt-6-luna", operation: "grading", calls: gradings, failed: 0, characters: 0, input_tokens: gradings * 950, cached_input_tokens: gradings * 300, output_tokens: gradings * 140, cost_usd: gradings * (650 * 0.1 + 300 * 0.01 + 140 * 0.5) / 1e6 });
+    if (extractions) usageDaily.push({ day, provider: "openai", price_class: "gpt-6-luna", operation: "extraction", calls: extractions, failed: 0, characters: 0, input_tokens: extractions * 1100, cached_input_tokens: 0, output_tokens: extractions * 120, cost_usd: extractions * (1100 * 0.1 + 120 * 0.5) / 1e6 });
+    if (i % 9 === 3) usageDaily.push({ day, provider: "openai", price_class: "gpt-6-luna", operation: "question_generation", calls: 1, failed: 0, characters: 0, input_tokens: 21000, cached_input_tokens: 0, output_tokens: 2600, cost_usd: (21000 * 0.125 + 2600 * 0.5) / 1e6 });
     const sprechen = gradings;
     const tippen = Math.round(rnd() * 30);
     const reviews = sprechen + tippen;
@@ -766,9 +766,9 @@ function demoPayload(nDays) {
   const totals = [
     group("google_tts", "chirp3_hd", "tts", "text-to-speech"),
     group("google_tts", "wavenet", "tts", "text-to-speech"),
-    group("openai", "gpt-4o-mini", "grading", "grade-answer"),
-    group("openai", "gpt-4o-mini", "extraction", "grade-answer"),
-    group("openai", "gpt-4o-mini", "question_generation", "generate-questions"),
+    group("openai", "gpt-6-luna", "grading", "grade-answer"),
+    group("openai", "gpt-6-luna", "extraction", "grade-answer"),
+    group("openai", "gpt-6-luna", "question_generation", "generate-questions"),
   ].filter(Boolean).sort((a, b) => b.cost_usd - a.cost_usd);
   const ratings = [];
   for (const mode of ["sprechen", "tippen"]) {
@@ -779,9 +779,9 @@ function demoPayload(nDays) {
   for (let dow = 1; dow <= 7; dow++) for (const hour of [8, 9, 12, 17, 18, 19, 20, 21, 22]) if (rnd() > 0.3) heatmap.push({ dow, hour, n: Math.round(rnd() * (hour >= 18 ? 60 : 20)) });
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const mtdRows = usageDaily.filter((r) => Date.parse(`${r.day}T00:00:00Z`) >= monthStart.getTime());
-  const mtd = ["chirp3_hd", "wavenet", "gpt-4o-mini"].map((pc) => {
+  const mtd = ["chirp3_hd", "wavenet", "gpt-6-luna"].map((pc) => {
     const rows = mtdRows.filter((r) => r.price_class === pc);
-    return { provider: pc === "gpt-4o-mini" ? "openai" : "google_tts", price_class: pc, characters: sum(rows, (r) => r.characters), tokens: sum(rows, (r) => r.input_tokens + r.output_tokens), cost_usd: sum(rows, (r) => r.cost_usd) };
+    return { provider: pc === "gpt-6-luna" ? "openai" : "google_tts", price_class: pc, characters: sum(rows, (r) => r.characters), tokens: sum(rows, (r) => r.input_tokens + r.output_tokens), cost_usd: sum(rows, (r) => r.cost_usd) };
   });
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
   return {
@@ -815,7 +815,7 @@ function demoPayload(nDays) {
       time_zone: "Europe/Berlin",
       google_cloud_ceiling_usd: 20,
       tts_price_per_million_chars_usd: { wavenet: 4, chirp3_hd: 30 },
-      openai_price_per_million_tokens_usd: { "gpt-4o-mini": { input: 0.15, cachedInput: 0.075, output: 0.6 } },
+      openai_price_per_million_tokens_usd: { "gpt-6-luna": { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 } },
       rate_limits_per_hour: DEFAULT_RATE_LIMITS,
     },
   };

@@ -89,7 +89,7 @@ final class SpeechService: NSObject, ObservableObject {
         // tatsächlich eintrifft) -- sonst würde z.B. ein "Spielt ab…"-Button
         // während des kurzen Netzwerk-Ladens fälschlich "Vorlesen" anzeigen.
         isSpeaking = true
-        let cloudVoice = googleVoice ?? VoicePreference.googleVoice
+        let cloudVoice = (googleVoice ?? VoicePreference.googleVoice).erlaubt(hdFrei: auth.isPaidUser)
         let rate = VoicePreference.speakingRate
         cloudTask = Task { [weak self] in
             await self?.speakPreferCloud(
@@ -108,7 +108,7 @@ final class SpeechService: NSObject, ObservableObject {
     func prefetch(_ texts: [String]) async {
         // Mit iPhone-Stimme gibt es nichts zu laden (und nichts zu bezahlen).
         guard VoicePreference.source == .google else { return }
-        let cloudVoice = VoicePreference.googleVoice
+        let cloudVoice = VoicePreference.googleVoice.erlaubt(hdFrei: auth.isPaidUser)
         let rate = VoicePreference.speakingRate
         let voiceKey = CloudSpeechConfig.cacheKey(voice: cloudVoice, speakingRate: rate)
         for text in texts where !text.isEmpty {
@@ -121,6 +121,7 @@ final class SpeechService: NSObject, ObservableObject {
                 )
                 _ = AudioFileCache.store(data, text: text, voice: voiceKey)
             } catch {
+                refreshPaidStatusIfLocked(error)
                 return
             }
         }
@@ -191,7 +192,17 @@ final class SpeechService: NSObject, ObservableObject {
             // Kein Netz / Edge Function nicht erreichbar / Rate-Limit erreicht
             // -- App bleibt trotzdem benutzbar, nur mit schlechterer Stimme.
             speakLocally(text, voice: nil, languageHint: languageHint, generation: myGeneration)
+            refreshPaidStatusIfLocked(error)
         }
+    }
+
+    /// 403 = der Server kennt das Konto nicht (mehr) als freigeschaltet. Den
+    /// gemerkten Stand auffrischen, dann nimmt schon die nächste Ansage die
+    /// Standardstimme.
+    private func refreshPaidStatusIfLocked(_ error: Error) {
+        guard let apiError = error as? APIError,
+              case .server(let status, _) = apiError, status == 403 else { return }
+        Task { await auth.refreshPaidStatus() }
     }
 
     private func playCloudAudio(fileURL: URL, text: String, languageHint: String?, generation myGeneration: Int) {

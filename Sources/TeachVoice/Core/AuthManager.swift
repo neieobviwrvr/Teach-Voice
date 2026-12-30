@@ -27,6 +27,12 @@ private struct SupabaseUser: Decodable {
     let email: String?
 }
 
+private struct ProfileRow: Decodable {
+    let isPaidUser: Bool
+
+    enum CodingKeys: String, CodingKey { case isPaidUser = "is_paid_user" }
+}
+
 /// Verwaltet Login/Registrierung/Logout gegen Supabase Auth (GoTrue) per REST –
 /// bewusst ohne das `supabase-swift` SPM-Package, um die Build-Abhängigkeiten
 /// für die (unsignierte) CI-Build-Pipeline gering zu halten.
@@ -34,6 +40,12 @@ private struct SupabaseUser: Decodable {
 final class AuthManager: ObservableObject {
     @Published private(set) var session: AuthSession?
     @Published private(set) var isGuest: Bool
+    /// Ist das Konto freigeschaltet (`profiles.is_paid_user`)? Gibt aktuell die
+    /// HD-Stimmen frei. Nur für die Anzeige und die Wahl der Stimme, die Sperre
+    /// selbst sitzt in der Edge Function `text-to-speech`. Freigeschaltet wird
+    /// von Hand in der Datenbank, eine echte Bezahlfunktion gibt es noch nicht.
+    /// Der letzte Stand wird gemerkt, damit die Stimme ohne Netz nicht wechselt.
+    @Published private(set) var isPaidUser: Bool
     @Published var isLoading = false
     @Published var errorMessage: String?
 
@@ -49,10 +61,12 @@ final class AuthManager: ObservableObject {
 
     private enum DefaultsKey {
         static let isGuest = "teachvoice.isGuest"
+        static let isPaidUser = "teachvoice.isPaidUser"
     }
 
     init() {
         isGuest = UserDefaults.standard.bool(forKey: DefaultsKey.isGuest)
+        isPaidUser = UserDefaults.standard.bool(forKey: DefaultsKey.isPaidUser)
         if let refreshToken = Keychain.get(KeychainKey.refreshToken) {
             Task { await refresh(refreshToken: refreshToken) }
         }
@@ -60,20 +74,38 @@ final class AuthManager: ObservableObject {
 
     var isAuthenticated: Bool { session != nil }
 
-    /// Hartcodiert `false` für JEDEN Account – es gibt aktuell keine echte
-    /// Bezahlfunktion (kein In-App-Purchase, kein Apple-Developer-Konto, kein
-    /// App-Store-Vertrieb, siehe `supabase/migrations/0006_user_entitlements.sql`).
-    /// Die DB-Spalte `profiles.is_paid_user` existiert schon als vorbereiteter
-    /// Anknüpfungspunkt, wird aber bewusst noch nicht gelesen – reine
-    /// Datenstruktur-Vorbereitung, kein Zahlungs-Feature. Gatet aktuell nur die
-    /// PDF-Upload-Anzahl im PDF-Import (siehe `PDFImportView`).
-    var isPaidUser: Bool { false }
+    /// Fragt die Freischaltung neu ab (nach jeder Anmeldung, beim Öffnen der
+    /// Stimmauswahl und wenn der Server eine HD-Stimme ablehnt). Ohne Netz
+    /// bleibt der letzte Stand.
+    func refreshPaidStatus() async {
+        guard let userId = session?.userId, let token = await validAccessToken() else { return }
+        let query = [
+            URLQueryItem(name: "select", value: "is_paid_user"),
+            URLQueryItem(name: "user_id", value: "eq.\(userId.uuidString)")
+        ]
+        do {
+            let rows: [ProfileRow] = try await SupabaseRestClient.select(
+                table: "profiles", query: query, accessToken: token
+            )
+            // Inzwischen abgemeldet oder anderes Konto: Antwort verwerfen.
+            guard session?.userId == userId else { return }
+            setPaidUser(rows.first?.isPaidUser ?? false)
+        } catch {
+            print("Freischaltung nicht abrufbar: \(error)")
+        }
+    }
+
+    private func setPaidUser(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: DefaultsKey.isPaidUser)
+        if isPaidUser != value { isPaidUser = value }
+    }
 
     /// Startet die App im Gastmodus: keine Registrierung, keine Cloud-Anbindung –
     /// Karteikarten werden ausschließlich lokal auf diesem Gerät gespeichert.
     func continueAsGuest() {
         isGuest = true
         UserDefaults.standard.set(true, forKey: DefaultsKey.isGuest)
+        setPaidUser(false)
     }
 
     /// Verlässt den Gastmodus wieder (z.B. um sich stattdessen per E-Mail anzumelden).
@@ -153,6 +185,7 @@ final class AuthManager: ObservableObject {
         )
         session = newSession
         Keychain.set(newSession.refreshToken, for: KeychainKey.refreshToken)
+        await refreshPaidStatus()
     }
 
     private func fetchUser(accessToken: String) async -> SupabaseUser? {
@@ -169,6 +202,7 @@ final class AuthManager: ObservableObject {
     func signOut() {
         Keychain.remove(KeychainKey.refreshToken)
         session = nil
+        setPaidUser(false)
     }
 
     /// Löscht den eingeloggten Account server-seitig UNWIDERRUFLICH, inklusive
@@ -255,6 +289,7 @@ final class AuthManager: ObservableObject {
                 )
                 self.session = newSession
                 Keychain.set(newSession.refreshToken, for: KeychainKey.refreshToken)
+                Task { await refreshPaidStatus() }
                 onSuccessWithNoSession(newSession)
             } else {
                 onSuccessWithNoSession(nil)

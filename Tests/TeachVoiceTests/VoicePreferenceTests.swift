@@ -49,6 +49,35 @@ final class VoicePreferenceTests: XCTestCase {
         XCTAssertTrue(ids.contains(CloudVoice.standard.id))
     }
 
+    // MARK: - HD-Stimmen nur für freigeschaltete Konten
+
+    func testLockedHDVoiceFallsBackToStandard() {
+        let despina = CloudVoice.mitID("de-DE-Chirp3-HD-Despina")!
+        XCTAssertEqual(despina.erlaubt(hdFrei: false), .standard)
+        XCTAssertEqual(despina.erlaubt(hdFrei: true), despina)
+    }
+
+    func testWaveNetVoicesAreNeverLocked() {
+        let wavenetH = CloudVoice.mitID("de-DE-Wavenet-H")!
+        XCTAssertEqual(wavenetH.erlaubt(hdFrei: false), wavenetH)
+        XCTAssertFalse(CloudVoice.standard.istHD, "Die Ausweichstimme muss für alle frei sein.")
+    }
+
+    /// Hält App und Server zusammen: gleiche Stimmen, gleiche Sperre.
+    func testVoicesAndLockMatchServer() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(
+            contentsOf: root.appendingPathComponent("supabase/functions/text-to-speech/index.ts"), encoding: .utf8
+        )
+        for voice in CloudVoice.alle {
+            let priceClass = voice.istHD ? "chirp3_hd" : "wavenet"
+            XCTAssertTrue(source.contains("\"\(voice.id)\": \"\(priceClass)\""), "\(voice.id) passt nicht zum Server.")
+        }
+        XCTAssertEqual(source.components(separatedBy: "  \"de-DE-").count - 1, CloudVoice.alle.count)
+        XCTAssertTrue(source.contains("const FREE_PRICE_CLASS: TtsPriceClass = \"wavenet\""))
+    }
+
     // MARK: - Tempo
 
     func testSpeakingRateDefaultsToNormal() {

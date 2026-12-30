@@ -20,6 +20,7 @@ struct VoicePickerView: View {
     // Vorschau + z.B. eine parallel noch nachklingende Frage aus StudyView)
     // tatsächlich gleichzeitig hörbar sein können.
     @EnvironmentObject private var previewSpeech: SpeechService
+    @EnvironmentObject private var auth: AuthManager
     @State private var selectedIdentifier: String? = VoicePreference.selectedIdentifier
     /// App-weite Wahl Google- oder iPhone-Stimme (`VoicePreference.source`).
     @AppStorage(VoicePreference.sourceKey) private var source: SpeechSource = .google
@@ -135,7 +136,11 @@ struct VoicePickerView: View {
                 }
             }
         }
-        .refreshable { refreshTrigger = UUID() }
+        .refreshable {
+            await auth.refreshPaidStatus()
+            refreshTrigger = UUID()
+        }
+        .task { await auth.refreshPaidStatus() }
         .onChange(of: scenePhase) { _, newPhase in
             // Fängt den Fall ab, in dem der User über "Einstellungen öffnen"
             // (s.u.) eine Stimme herunterlädt und per App-Wechsler zurückkommt
@@ -192,43 +197,79 @@ struct VoicePickerView: View {
         }
     }
 
-    /// Alle Google-Stimmen, die der Server erlaubt (`CloudVoice.alle`), mit
-    /// Vorschau im eingestellten Tempo.
+    /// Alle Google-Stimmen, die der Server kennt (`CloudVoice.alle`), mit
+    /// Vorschau im eingestellten Tempo. Ohne Freischaltung sind die HD-Stimmen
+    /// gesperrt und stehen unter den nutzbaren.
     private var googleVoicesSection: some View {
         Section {
-            ForEach(CloudVoice.alle) { voice in
-                HStack {
-                    Button {
-                        googleVoiceID = voice.id
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(voice.name).font(.body)
-                                Text(voice.beschreibung).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if googleVoiceID == voice.id {
-                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        playingIdentifier = voice.id
-                        previewSpeech.speak(sampleText, source: .google, googleVoice: voice)
-                    } label: {
-                        let isPlaying = previewSpeech.isSpeaking && playingIdentifier == voice.id
-                        Image(systemName: isPlaying ? "speaker.wave.2.fill" : "play.circle")
-                            .font(.title3)
-                    }
-                    .buttonStyle(.borderless)
+            ForEach(googleVoices) { voice in
+                if voice.istHD && !auth.isPaidUser {
+                    lockedGoogleVoiceRow(voice)
+                } else {
+                    googleVoiceRow(voice)
                 }
             }
         } header: {
             Text("Google-Stimme")
         } footer: {
-            Text("Chirp 3 HD ist die neueste, natürlichste Google-Generation (kostet pro Zeichen etwa siebenmal so viel wie WaveNet). Einmal vorgelesene Fragen speichert die App zwischen, getrennt nach Stimme und Tempo.")
+            Text(auth.isPaidUser
+                 ? "Chirp 3 HD ist die neueste, natürlichste Google-Generation (kostet pro Zeichen etwa siebenmal so viel wie WaveNet). Einmal vorgelesene Fragen speichert die App zwischen, getrennt nach Stimme und Tempo."
+                 : "Die Stimmen mit Schloss (Chirp 3 HD) klingen am natürlichsten. Es gibt sie nur für freigeschaltete Konten.")
+        }
+    }
+
+    private var googleVoices: [CloudVoice] {
+        guard !auth.isPaidUser else { return CloudVoice.alle }
+        return CloudVoice.alle.filter { !$0.istHD } + CloudVoice.alle.filter { $0.istHD }
+    }
+
+    /// Die Stimme, die gerade wirklich vorliest (eine gewählte, aber gesperrte
+    /// HD-Stimme zählt nicht).
+    private var activeGoogleVoice: CloudVoice {
+        (CloudVoice.mitID(googleVoiceID) ?? .standard).erlaubt(hdFrei: auth.isPaidUser)
+    }
+
+    private func googleVoiceRow(_ voice: CloudVoice) -> some View {
+        HStack {
+            Button {
+                googleVoiceID = voice.id
+            } label: {
+                HStack {
+                    googleVoiceLabel(voice)
+                    Spacer()
+                    if activeGoogleVoice.id == voice.id {
+                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                playingIdentifier = voice.id
+                previewSpeech.speak(sampleText, source: .google, googleVoice: voice)
+            } label: {
+                let isPlaying = previewSpeech.isSpeaking && playingIdentifier == voice.id
+                Image(systemName: isPlaying ? "speaker.wave.2.fill" : "play.circle")
+                    .font(.title3)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func lockedGoogleVoiceRow(_ voice: CloudVoice) -> some View {
+        HStack {
+            googleVoiceLabel(voice)
+            Spacer()
+            Image(systemName: "lock.fill").foregroundStyle(Color.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(voice.name), \(voice.beschreibung), gesperrt")
+    }
+
+    private func googleVoiceLabel(_ voice: CloudVoice) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(voice.name).font(.body)
+            Text(voice.beschreibung).font(.caption).foregroundStyle(.secondary)
         }
     }
 

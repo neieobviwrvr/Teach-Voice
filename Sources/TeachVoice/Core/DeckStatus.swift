@@ -10,9 +10,9 @@ struct DeckStatus: Equatable {
     let total: Int
     /// Heute dran und noch nie bewertet.
     let neu: Int
-    /// Heute dran und schon gelernt (fällig oder überfällig).
+    /// Heute dran und schon einmal abgefragt (fällig oder überfällig).
     let wiederholen: Int
-    /// Mindestens einmal bewertet.
+    /// Schon abgefragt und zuletzt gewusst (nicht "Falsch").
     let gelernt: Int
     /// Wann die nächste noch nicht fällige Karte dran ist.
     let nextDue: Date?
@@ -40,8 +40,9 @@ struct DeckStatus: Equatable {
         var gelernt = 0
         var nextDue: Date?
         for card in cards {
-            let isNew = card.fsrsState.isNew
-            if !isNew { gelernt += 1 }
+            let state = card.fsrsState
+            let isNew = state.isNew
+            if !isNew && !state.isForgotten { gelernt += 1 }
             if let due = card.srsDueAt, due > now {
                 nextDue = min(nextDue ?? due, due)
             } else if isNew {

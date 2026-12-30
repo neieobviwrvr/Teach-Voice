@@ -86,8 +86,8 @@ struct StatisticsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .padding(.top, 4)
-                if let learnedOnly = stats.knownNowLearned, stats.new > 0 {
-                    Text("Von den \(stats.learned) gelernten Karten sind es \(Self.percent(learnedOnly)). Neue Karten zählen als 0 %.")
+                if let learnedOnly = stats.knownNowLearned, stats.learned < stats.total {
+                    Text("Von den \(stats.learned) gelernten Karten sind es \(Self.percent(learnedOnly)). Neue und zuletzt falsch beantwortete Karten zählen als 0 %.")
                         .font(.footnote)
                         .foregroundStyle(Color.secondary)
                 }
@@ -97,18 +97,19 @@ struct StatisticsView: View {
             .cardSurface()
             .plainListRow()
         } footer: {
-            Text("FSRS schätzt für jede gelernte Karte, wie wahrscheinlich du sie genau jetzt noch weißt – je länger die letzte Wiederholung her ist und je weniger stabil die Karte sitzt, desto niedriger.")
+            Text("Als gelernt zählt eine Karte, wenn du sie zuletzt gewusst hast. FSRS schätzt für jede gelernte Karte, wie wahrscheinlich du sie genau jetzt noch weißt – je länger die letzte Wiederholung her ist und je weniger stabil die Karte sitzt, desto niedriger.")
         }
     }
 
     private func learnedBar(_ stats: LearningStats) -> some View {
         let fraction = stats.total == 0 ? 0 : Double(stats.learned) / Double(stats.total)
-        let rest = stats.new == 0 ? "" : ", \(stats.new) noch neu"
+        let forgotten = stats.forgotten == 0 ? "" : ", \(stats.forgotten) zuletzt falsch"
+        let new = stats.new == 0 ? "" : ", \(stats.new) noch neu"
         return VStack(alignment: .leading, spacing: 7) {
             ProgressView(value: fraction)
                 .tint(Theme.accent)
                 .accessibilityHidden(true)
-            Text("\(stats.learned) von \(stats.total) Karten gelernt\(rest)")
+            Text("\(stats.learned) von \(stats.total) Karten gelernt\(forgotten)\(new)")
                 .font(.footnote)
                 .foregroundStyle(Color.secondary)
         }

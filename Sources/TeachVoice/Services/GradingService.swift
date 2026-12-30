@@ -58,7 +58,7 @@ private struct GradeRequestBody: Encodable {
     let sttText: String
 }
 
-/// Ruft die zustandslose Supabase Edge Function `grade-answer` auf (GPT-4o-mini).
+/// Ruft die zustandslose Supabase Edge Function `grade-answer` auf (GPT-6 Luna).
 /// Funktioniert identisch für Cloud- und Gastkarten: bei Gästen wird statt eines
 /// echten User-Access-Tokens einfach der `anon`-Key als Bearer mitgeschickt
 /// (er ist selbst ein gültig signiertes JWT) – die Function selbst greift nie

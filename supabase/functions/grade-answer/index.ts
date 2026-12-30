@@ -1,7 +1,7 @@
 // supabase/functions/grade-answer/index.ts
 //
 // Bewertet eine gesprochene (STT-transkribierte) Antwort inhaltlich gegen die
-// Kontrollpunkte einer Karteikarte, via GPT-4o-mini. Nicht wortwörtlich,
+// Kontrollpunkte einer Karteikarte, via GPT-6 Luna. Nicht wortwörtlich,
 // sondern sinngemäß, und mit Nachsicht gegenüber Spracherkennungsfehlern.
 //
 // BEWERTUNGS-SCHEMA (Simons Wunsch: "wirklich so gut wie möglich", damit man
@@ -39,7 +39,10 @@ import { checkRateLimit, resolveIdentity } from "../_shared/rateLimit.ts";
 import { openAICostUsd, parseOpenAIUsage } from "../_shared/apiPricing.ts";
 import { logApiUsage } from "../_shared/usageLog.ts";
 
-const OPENAI_MODEL = "gpt-4o-mini";
+const OPENAI_MODEL = "gpt-6-luna";
+// Muss gesetzt sein: ohne Angabe denkt Luna auf Stufe "medium" nach. Das
+// dauert deutlich länger, und mit Nachdenken lehnt die API `temperature` ab.
+const OPENAI_REASONING_EFFORT = "none";
 // Nur für das `urteil`-Feld der Antwort. Die App ignoriert es und bildet das
 // Urteil selbst aus `deckung_prozent` und der Zielnote des Users (Zielnote.swift).
 const THRESHOLD_RICHTIG = 65;
@@ -219,6 +222,7 @@ async function callOpenAI(
       },
       body: JSON.stringify({
         model: OPENAI_MODEL,
+        reasoning_effort: OPENAI_REASONING_EFFORT,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },

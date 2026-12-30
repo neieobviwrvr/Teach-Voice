@@ -49,7 +49,7 @@ private struct GenerateRequestBody: Encodable {
 }
 
 /// Ruft die zustandslose Supabase Edge Function `generate-questions` auf
-/// (GPT-4o-mini) – aus bereits extrahiertem PDF-Text werden bis zu
+/// (GPT-6 Luna) – aus bereits extrahiertem PDF-Text werden bis zu
 /// `maxQuestions` Frage+Musterantwort-Vorschläge generiert. Gleiches
 /// Auth-/Fehler-Muster wie `GradingService`.
 enum QuestionGenerationService {

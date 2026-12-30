@@ -4,12 +4,16 @@ import Foundation
 /// berechnet aus dem FSRS-Stand der Karten (keine eigene Speicherung nötig).
 struct LearningStats: Equatable {
     let total: Int
-    /// Mindestens einmal mit FSRS bewertet.
+    /// Schon abgefragt und zuletzt gewusst (nicht "Falsch").
     let learned: Int
-    var new: Int { total - learned }
+    /// Zuletzt "Falsch" bewertet. Zählt überall als 0 % gewusst, bis die Karte
+    /// wieder gewusst wird (`FSRSCardState.isForgotten`).
+    let forgotten: Int
+    var new: Int { total - learned - forgotten }
 
     /// Geschätzte Abrufwahrscheinlichkeit JETZT, gemittelt über ALLE Karten
-    /// (neue Karten zählen als 0 % -- "wie viel von diesem Ordner weißt du").
+    /// (neue und zuletzt falsche Karten zählen als 0 % -- "wie viel von diesem
+    /// Ordner weißt du").
     let knownNow: Double
     /// Dasselbe nur über die gelernten Karten (`nil`, wenn noch keine).
     let knownNowLearned: Double?
@@ -28,7 +32,8 @@ struct LearningStats: Equatable {
         /// Wenn jede Karte bis zur Prüfung bei Fälligkeit wiederholt (und
         /// dann gewusst) wird; neue Karten werden dafür ab heute gelernt.
         let withPlan: Double
-        /// Wenn ab jetzt gar nicht mehr wiederholt wird (neue Karten = 0 %).
+        /// Wenn ab jetzt gar nicht mehr wiederholt wird (neue und zuletzt
+        /// falsche Karten = 0 %).
         let withoutReview: Double
     }
 
@@ -41,6 +46,7 @@ struct LearningStats: Equatable {
     ) -> LearningStats {
         let today = FSRSScheduler.learningDay(now, calendar: calendar)
         var learned = 0
+        var forgotten = 0
         var knownSum = 0.0
         var dueToday = 0
         var dueNext7 = 0
@@ -48,8 +54,12 @@ struct LearningStats: Equatable {
         for card in cards {
             let state = card.fsrsState
             guard !state.isNew, let stability = state.stability, let lastReview = state.lastReview else { continue }
-            learned += 1
-            knownSum += retrievability(stability: stability, lastReview: lastReview, at: now, fsrs: fsrs, calendar: calendar)
+            if state.isForgotten {
+                forgotten += 1
+            } else {
+                learned += 1
+                knownSum += retrievability(stability: stability, lastReview: lastReview, at: now, fsrs: fsrs, calendar: calendar)
+            }
             if let due = state.due {
                 let dueDay = FSRSScheduler.learningDay(due, calendar: calendar)
                 if due <= now || dueDay <= today {
@@ -66,7 +76,8 @@ struct LearningStats: Equatable {
             let withPlan = cards.map { forecastWithPlan($0, exam: date, now: now, fsrs: fsrs, calendar: calendar) }
             let withoutReview = cards.map { card -> Double in
                 let state = card.fsrsState
-                guard !state.isNew, let stability = state.stability, let lastReview = state.lastReview else { return 0 }
+                guard !state.isNew, !state.isForgotten,
+                      let stability = state.stability, let lastReview = state.lastReview else { return 0 }
                 return retrievability(stability: stability, lastReview: lastReview, at: date, fsrs: fsrs, calendar: calendar)
             }
             return ExamForecast(
@@ -80,6 +91,7 @@ struct LearningStats: Equatable {
         return LearningStats(
             total: cards.count,
             learned: learned,
+            forgotten: forgotten,
             knownNow: cards.isEmpty ? 0 : knownSum / Double(cards.count),
             knownNowLearned: learned == 0 ? nil : knownSum / Double(learned),
             dueToday: dueToday,

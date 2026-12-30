@@ -144,6 +144,17 @@ struct FSRSCardState: Equatable, Codable {
     var lapses: Int = 0
 
     var isNew: Bool { stability == nil || difficulty == nil || lastReview == nil }
+
+    /// Zuletzt "Falsch"/"Nochmal" bewertet und seitdem nicht mehr gewusst.
+    /// Nur diese Bewertung macht eine Karte nach genau `againDelay` wieder
+    /// fällig, deshalb braucht es dafür kein eigenes Feld.
+    ///
+    /// Für alle Anzeigen, was man weiß: FSRS rechnet nur mit der Zeit seit der
+    /// letzten Abfrage und meldet direkt danach 100 %, auch bei "Falsch".
+    var isForgotten: Bool {
+        guard !isNew, let lastReview, let due else { return false }
+        return abs(due.timeIntervalSince(lastReview) - FSRSScheduler.againDelay) < 1
+    }
 }
 
 /// Plant Wiederholungen mit FSRS (ohne Lernschritte -- das Wiederholen am
