@@ -104,17 +104,29 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    /// Legt einen Ober-Ordner an. Gibt `false` zurück, wenn das Anlegen
-    /// fehlschlägt (Fehlertext landet in `errorMessage`).
-    @discardableResult
-    func addFolder(name: String) async -> Bool {
+    /// Legt einen Ober-Ordner mit seinen Pflichtangaben an. Gibt bei einem
+    /// Fehler dessen Text zurück statt ihn in `errorMessage` zu legen: das
+    /// offene Formular zeigt ihn selbst, ein Hinweis läge darunter verdeckt.
+    func addFolder(name: String, details: FolderDetails) async -> String? {
         do {
-            let created = try await repository.insertFolder(name: name)
+            let created = try await repository.insertFolder(name: name, details: details)
             folders.append(created)
-            return true
+            return nil
         } catch {
-            errorMessage = error.localizedDescription
-            return false
+            return error.localizedDescription
+        }
+    }
+
+    /// Setzt die Pflichtangaben eines Ordners. Fehler wie bei `addFolder`.
+    func setDetails(_ details: FolderDetails, for folder: Folder) async -> String? {
+        do {
+            let updated = try await repository.setFolderDetails(id: folder.id, details: details)
+            if let idx = folders.firstIndex(where: { $0.id == folder.id }) {
+                folders[idx] = updated
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 

@@ -39,7 +39,7 @@ struct ConnectorView: View {
     private var content: some View {
         List {
             Section {
-                Text("Mit dem Konnektor schreibt Claude Karteikarten direkt in deine Teach-Ordner. Sag Claude zum Beispiel: „Mach mir 10 Karten zu Kapitel 3 in den Unterordner Sozialpsychologie.“")
+                Text("Mit dem Konnektor schreibt Claude Karteikarten direkt in deine Teach-Ordner. Sag Claude zum Beispiel: „Mach mir 10 Karten zu Kapitel 3 in den Unterordner Sozialpsychologie.“ Für jeden Ordner fragt Claude einmal nach Hochschule, Modul, Professor und Semester.")
                     .font(.subheadline)
             }
 

@@ -1,9 +1,44 @@
 import Foundation
 
+private enum FolderDetailsKeys: String, CodingKey {
+    case userId = "user_id"
+    case name, hochschule, modul, professor, semester
+    case keinUniModul = "kein_uni_modul"
+}
+
+/// Schreibt immer alle fünf Spalten, leere als null: beim Wechsel zu
+/// "Kein Uni-Modul" müssen die alten Angaben wirklich verschwinden.
+private func encodeDetails(
+    _ details: FolderDetails,
+    into container: inout KeyedEncodingContainer<FolderDetailsKeys>
+) throws {
+    try container.encode(details.modul?.hochschule, forKey: .hochschule)
+    try container.encode(details.modul?.modul, forKey: .modul)
+    try container.encode(details.modul?.professor, forKey: .professor)
+    try container.encode(details.modul?.semester.code, forKey: .semester)
+    try container.encode(details == .keinUniModul, forKey: .keinUniModul)
+}
+
 private struct NewFolder: Encodable {
     let userId: UUID
     let name: String
-    enum CodingKeys: String, CodingKey { case userId = "user_id", name }
+    let details: FolderDetails
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: FolderDetailsKeys.self)
+        try container.encode(userId, forKey: .userId)
+        try container.encode(name, forKey: .name)
+        try encodeDetails(details, into: &container)
+    }
+}
+
+private struct FolderDetailsPatch: Encodable {
+    let details: FolderDetails
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: FolderDetailsKeys.self)
+        try encodeDetails(details, into: &container)
+    }
 }
 
 private struct NewSubfolder: Encodable {
@@ -133,11 +168,11 @@ final class RemoteLibraryRepository: LibraryRepository {
         )
     }
 
-    func insertFolder(name: String) async throws -> Folder {
+    func insertFolder(name: String, details: FolderDetails) async throws -> Folder {
         let ctx = try await context()
         return try await SupabaseRestClient.insert(
             table: "folders",
-            body: NewFolder(userId: ctx.userId, name: name),
+            body: NewFolder(userId: ctx.userId, name: name, details: details),
             accessToken: ctx.token
         )
     }
@@ -158,6 +193,16 @@ final class RemoteLibraryRepository: LibraryRepository {
             table: "folders",
             id: id,
             body: ExamDatePatch(examAt: examAt),
+            accessToken: ctx.token
+        )
+    }
+
+    func setFolderDetails(id: UUID, details: FolderDetails) async throws -> Folder {
+        let ctx = try await context()
+        return try await SupabaseRestClient.update(
+            table: "folders",
+            id: id,
+            body: FolderDetailsPatch(details: details),
             accessToken: ctx.token
         )
     }

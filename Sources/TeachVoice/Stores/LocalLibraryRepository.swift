@@ -54,11 +54,12 @@ final class LocalLibraryRepository: LibraryRepository {
         snapshot.folders.sorted(by: Self.order)
     }
 
-    func insertFolder(name: String) async throws -> Folder {
-        let folder = Folder(
+    func insertFolder(name: String, details: FolderDetails) async throws -> Folder {
+        var folder = Folder(
             id: UUID(), userId: userId, name: name, position: snapshot.folders.count,
             createdAt: Date(), updatedAt: Date()
         )
+        folder.setDetails(details)
         snapshot.folders.append(folder)
         persist()
         return folder
@@ -79,6 +80,16 @@ final class LocalLibraryRepository: LibraryRepository {
             throw APIError.server(status: 404, message: "Ordner nicht gefunden.")
         }
         snapshot.folders[idx].examAt = examAt
+        snapshot.folders[idx].updatedAt = Date()
+        persist()
+        return snapshot.folders[idx]
+    }
+
+    func setFolderDetails(id: UUID, details: FolderDetails) async throws -> Folder {
+        guard let idx = snapshot.folders.firstIndex(where: { $0.id == id }) else {
+            throw APIError.server(status: 404, message: "Ordner nicht gefunden.")
+        }
+        snapshot.folders[idx].setDetails(details)
         snapshot.folders[idx].updatedAt = Date()
         persist()
         return snapshot.folders[idx]

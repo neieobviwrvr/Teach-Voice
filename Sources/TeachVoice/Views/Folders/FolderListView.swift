@@ -18,7 +18,6 @@ struct FolderListView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var showAddFolder = false
-    @State private var newFolderName = ""
     @State private var renamingFolder: Folder?
     @State private var renameText = ""
     @State private var showMicPermissionNotice = false
@@ -263,8 +262,14 @@ struct FolderListView: View {
             NavigationLink(value: folder) {
                 HStack(spacing: 12) {
                     IconTile(symbol: "folder.fill")
-                    Text(folder.name)
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.name)
+                            .lineLimit(2)
+                        Text(folder.detailsSummary)
+                            .font(.footnote)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             .contextMenu {
@@ -370,19 +375,17 @@ struct FolderListView: View {
     // MARK: - Hinweise
 
     /// Hängt an zwei Stellen (Startscreen und Verwalten-Sheet), weil ein
-    /// Alert nicht unter einem offenen Sheet hervorkommt. `inSheet` sorgt
+    /// Alert oder Formular nicht unter einem offenen Sheet hervorkommt. `inSheet` sorgt
     /// dafür, dass immer nur die sichtbare Stelle ihn zeigt.
     @ViewBuilder
     private func withFolderAlerts<Content: View>(_ content: Content, inSheet: Bool) -> some View {
         let isFrontmost = showFolderManagement == inSheet
         content
-            .alert("Neuer Ordner", isPresented: Binding(
+            .sheet(isPresented: Binding(
                 get: { showAddFolder && isFrontmost },
                 set: { if !$0 { showAddFolder = false } }
             )) {
-                TextField("Name", text: $newFolderName)
-                Button("Abbrechen", role: .cancel) { newFolderName = "" }
-                Button("Erstellen") { createFolder() }
+                FolderDetailsSheet(hochschulVorschlag: letzteHochschule)
             }
             .alert("Ordner umbenennen", isPresented: Binding(
                 get: { renamingFolder != nil && isFrontmost },
@@ -413,11 +416,8 @@ struct FolderListView: View {
             }
     }
 
-    private func createFolder() {
-        let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        newFolderName = ""
-        guard !name.isEmpty else { return }
-        Task { await library.addFolder(name: name) }
+    private var letzteHochschule: String? {
+        library.folders.last { $0.hochschule != nil }?.hochschule
     }
 
     private func saveNewFolderName() {

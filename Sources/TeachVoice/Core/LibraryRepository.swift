@@ -15,10 +15,12 @@ protocol LibraryRepository: AnyObject {
     var ownerKey: String { get }
 
     func fetchFolders() async throws -> [Folder]
-    func insertFolder(name: String) async throws -> Folder
+    func insertFolder(name: String, details: FolderDetails) async throws -> Folder
     func renameFolder(id: UUID, name: String) async throws -> Folder
     /// Setzt oder löscht (`nil`) den Prüfungstermin eines Ober-Ordners.
     func setFolderExamDate(id: UUID, examAt: Date?) async throws -> Folder
+    /// Setzt die Pflichtangaben (Hochschule, Modul, Professor, Semester).
+    func setFolderDetails(id: UUID, details: FolderDetails) async throws -> Folder
     func deleteFolder(id: UUID) async throws
 
     func fetchSubfolders(folderId: UUID) async throws -> [Subfolder]

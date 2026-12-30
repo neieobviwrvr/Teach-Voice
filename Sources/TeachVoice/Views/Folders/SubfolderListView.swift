@@ -14,6 +14,7 @@ struct SubfolderListView: View {
     @State private var studyScope: StudyScope?
     @State private var studyRequest: StudySessionRequest?
     @State private var isPreparingStudy = false
+    @State private var showDetails = false
 
     /// Aktueller Stand des Ordners aus dem Store (z.B. mit gerade geändertem
     /// Prüfungstermin) -- `folder` ist nur der Stand beim Öffnen.
@@ -23,9 +24,12 @@ struct SubfolderListView: View {
 
     var body: some View {
         List {
+            // Fehlen die Angaben noch, stehen sie oben, sonst ganz unten.
+            if currentFolder.details == nil { detailsSection }
             actionsSection
             subfolderSection
             planningSection
+            if currentFolder.details != nil { detailsSection }
         }
         .themedScreen()
         .navigationDestination(for: Subfolder.self) { subfolder in
@@ -76,6 +80,9 @@ struct SubfolderListView: View {
         }
         .sheet(isPresented: $showPDFImport) {
             PDFImportView(folder: folder)
+        }
+        .sheet(isPresented: $showDetails) {
+            FolderDetailsSheet(folder: currentFolder, hochschulVorschlag: letzteHochschule)
         }
     }
 
@@ -187,6 +194,43 @@ struct SubfolderListView: View {
     private func startRenaming(_ subfolder: Subfolder) {
         renameText = subfolder.name
         renamingSubfolder = subfolder
+    }
+
+    // MARK: - Angaben zum Modul
+
+    private var letzteHochschule: String? {
+        library.folders.last { $0.hochschule != nil }?.hochschule
+    }
+
+    private var detailsSection: some View {
+        Section {
+            detailRows
+            Button(currentFolder.details == nil ? "Angaben ergänzen" : "Angaben ändern") {
+                showDetails = true
+            }
+            .foregroundStyle(Theme.accent)
+        } header: {
+            ListSectionHeader("Modul")
+        } footer: {
+            if currentFolder.details == nil {
+                Text("Über den KI-Konnektor lassen sich in diesem Ordner erst danach neue Karten anlegen.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailRows: some View {
+        if let modul = currentFolder.details?.modul {
+            LabeledContent("Modul", value: modul.modul)
+            LabeledContent("Hochschule", value: modul.hochschule)
+            LabeledContent("Professor", value: modul.professor)
+            LabeledContent("Semester", value: modul.semester.name)
+        } else if currentFolder.details == .keinUniModul {
+            Text("Gehört zu keinem Uni-Modul.")
+                .foregroundStyle(Color.secondary)
+        } else {
+            Text("Hochschule, Modul, Professor und Semester fehlen noch.")
+        }
     }
 
     // MARK: - Statistik und Prüfungstermin

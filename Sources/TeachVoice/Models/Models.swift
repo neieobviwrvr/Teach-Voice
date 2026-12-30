@@ -11,8 +11,17 @@ struct Folder: Codable, Identifiable, Hashable {
     /// erst danach fällig wären, werden vorgezogen.
     var examAt: Date? = nil
 
+    /// Pflichtangaben, siehe `FolderDetails`. Hier roh und optional, damit
+    /// ältere Gast-Speicherstände lesbar bleiben. Benutzen über `details`.
+    var hochschule: String? = nil
+    var modul: String? = nil
+    var professor: String? = nil
+    var semester: String? = nil
+    var keinUniModul: Bool? = nil
+
     enum CodingKeys: String, CodingKey {
-        case id, name, position
+        case id, name, position, hochschule, modul, professor, semester
+        case keinUniModul = "kein_uni_modul"
         case userId = "user_id"
         case createdAt = "created_at"
         case updatedAt = "updated_at"

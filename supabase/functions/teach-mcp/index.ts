@@ -6,10 +6,16 @@
 //
 // Bewusst nur LESEN und NEU ANLEGEN (Simons Entscheidung): kein Ändern von
 // Frage/Antwort, kein Löschen -- ein Fehler der KI kann so nichts
-// kaputtmachen. Einzige Ausnahme (von Simon am 19.11.2026 freigegeben):
-// `set_kontrollpunkte` setzt die BEWERTUNGSPUNKTE bestehender Karten, damit
-// Claude Karten ohne Kontrollpunkte nachrüsten kann. Frage und Antwort fasst
-// auch dieses Werkzeug nicht an.
+// kaputtmachen. Zwei Ausnahmen, beide von Simon freigegeben:
+// - `set_kontrollpunkte` (19.11.2026) setzt die BEWERTUNGSPUNKTE bestehender
+//   Karten, damit Claude Karten ohne Kontrollpunkte nachrüsten kann. Frage und
+//   Antwort fasst auch dieses Werkzeug nicht an.
+// - `set_folder_details` (30.12.2026) trägt FEHLENDE Pflichtangaben eines
+//   Ordners nach (Hochschule, Modul, Professor, Semester). Vorhandene Angaben
+//   überschreibt es nie, das geht nur in der App.
+//
+// Pflichtangaben: Ohne sie legt der Konnektor keinen Ordner an und trägt in
+// einen bestehenden Ordner nichts ein (`missingDetailsMessage`).
 //
 // Anmeldung: persönlicher Schlüssel (`tvk_…`), den die App über die Edge
 // Function `connector-key` erzeugt. Hauptweg ist der "persönliche
@@ -46,6 +52,15 @@ import { CONNECTOR_KEY_PREFIX, hashConnectorKey, looksLikeConnectorKey } from ".
 import { checkBucketRateLimit } from "../_shared/rateLimit.ts";
 import { serviceRest } from "../_shared/serviceRest.ts";
 import { answerHash } from "../_shared/answerHash.ts";
+import {
+  type AngabenEingabe,
+  describeDetails,
+  FOLDER_DETAIL_SELECT,
+  type FolderDetailColumns,
+  hasDetails,
+  prepareDetails,
+  SEMESTER_PATTERN,
+} from "../_shared/folderDetails.ts";
 
 // Kontrollpunkte pro Karte (Pflichtangabe in add_flashcards, siehe
 // CARD_STYLE_GUIDE): sie sind die Bewertungsgrundlage in grade-answer.
@@ -77,19 +92,22 @@ const LAST_USED_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 
 const SERVER_INSTRUCTIONS = `Teach (Voice) ist eine Karteikarten-App fürs Lernen per Sprache: Die App liest die Frage vor, der Nutzer antwortet laut, und eine KI prüft die Antwort Punkt für Punkt gegen die Kontrollpunkte der Karte.
 
-Struktur: Ordner (z.B. ein Fach) -> Unterordner (z.B. ein Thema oder Kapitel) -> Karteikarten (Frage + Musterantwort + Kontrollpunkte). Es gibt keine Mengen-Limits.
+Struktur: Ordner (ein Fach bzw. Modul) -> Unterordner (z.B. ein Thema oder Kapitel) -> Karteikarten (Frage + Musterantwort + Kontrollpunkte). Es gibt keine Mengen-Limits.
 
 Die Kontrollpunkte legst DU beim Anlegen fest. Sie sind die einzige Bewertungsgrundlage -- eine Karte ist nur so fair bewertbar wie ihre Kontrollpunkte. Halte dich deshalb genau an die Regeln in add_flashcards.
 
 Ablauf:
 1. list_library aufrufen, um Ordner, Unterordner und IDs zu sehen.
 2. Fehlt der passende Ordner, mit create_folder anlegen. Fehlt das passende Thema, mit create_subfolder einen Unterordner anlegen.
+   Steht bei einem bestehenden Ordner "angaben": null, zuerst die Pflichtangaben mit set_folder_details nachtragen. Vorher nimmt der Ordner nichts Neues an.
 3. Vor dem Ergänzen eines bestehenden Unterordners list_flashcards aufrufen, um Doppelungen zu vermeiden.
 4. Mit add_flashcards die Karten anlegen (höchstens ${MAX_CARDS_PER_CALL} pro Aufruf, bei mehr einfach mehrere Aufrufe).
 
+PFLICHTANGABEN JE ORDNER: Hochschule, Modul, Professor und Semester. Frag den Nutzer danach, bevor du etwas anlegst. Stehen sie in seinen Unterlagen (z.B. auf der Titelfolie), schlag sie vor und lass sie dir bestätigen. Rate nie und trag keine Platzhalter wie "unbekannt" ein. "kein_uni_modul" nur, wenn der Nutzer ausdrücklich sagt, dass der Ordner zu keinem Uni-Modul gehört. Hat ein anderer Ordner dieselbe Hochschule oder denselben Professor, übernimm die Schreibweise aus list_library.
+
 Ältere Karten ohne Kontrollpunkte (in list_flashcards "kontrollpunkte": null) kannst du mit set_kontrollpunkte nachrüsten -- dieselben Regeln wie bei add_flashcards.
 
-Frage und Antwort bestehender Karten kann der Konnektor nicht ändern, und löschen kann er nichts. Das geht nur in der App.`;
+Frage und Antwort bestehender Karten und schon vorhandene Pflichtangaben kann der Konnektor nicht ändern, und löschen kann er nichts. Das geht nur in der App.`;
 
 const CARD_STYLE_GUIDE = `So entstehen gute Karten für Teach:
 - Frage: eine klare, eigenständige Frage, die sich gut vorlesen lässt (keine Tabellen, keine Formelnotation, Abkürzungen ausschreiben). Sie muss erkennen lassen, wie viel erwartet wird (z.B. "Nenne zwei Grenzen ..." statt nur "Grenzen?").
@@ -107,6 +125,30 @@ KONTROLLPUNKTE (Pflicht, die Bewertungsgrundlage): Die Aussagen, die eine mündl
 Beispiel: Frage "Wo liegen die Grenzen des Behaviorismus?"
 SCHLECHT (überschneidend): ["ignoriert innere Prozesse", "lehnt Begriffe für Unsichtbares ab", "erklärt nicht, was beim Lernen im Inneren passiert", "wissenschaftlich unfruchtbar"]
 GUT: ["blendet innere, nicht beobachtbare Vorgänge wie Gedanken und Gefühle aus", "gilt als wissenschaftlich unfruchtbar, weil andere Wissenschaften auch mit nicht beobachtbaren Begriffen arbeiten"]`;
+
+/// Eingabe der Pflichtangaben, gleich für create_folder und set_folder_details.
+const ANGABEN_SCHEMA = z
+  .discriminatedUnion("art", [
+    z.object({
+      art: z.literal("uni_modul"),
+      hochschule: z.string().trim().min(2).max(200).describe('Name der Hochschule, z.B. "Hochschule Neu-Ulm". Kurznamen wie "HNU" gehen auch und werden vereinheitlicht'),
+      hochschule_nicht_in_liste: z
+        .boolean()
+        .optional()
+        .describe("Nur true, wenn die Hochschule laut Nutzer stimmt, aber nicht in der Liste deutscher Hochschulen steht (z.B. im Ausland)"),
+      modul: z.string().trim().min(2).max(150).describe('Offizieller Name des Moduls oder der Vorlesung, z.B. "Sozialpsychologie"'),
+      professor: z.string().trim().min(2).max(150).describe('Professor oder Dozent, möglichst Vor- und Nachname, ohne Titel, z.B. "Erika Muster"'),
+      semester: z
+        .string()
+        .trim()
+        .regex(SEMESTER_PATTERN)
+        .describe('Semester, in dem die Veranstaltung läuft: "2026-WS" = Wintersemester 2026/27 (Jahr des Beginns), "2026-SS" = Sommersemester 2026. Nicht das Fachsemester'),
+    }),
+    z.object({
+      art: z.literal("kein_uni_modul").describe("Nur wenn der Nutzer ausdrücklich sagt, dass der Ordner zu keinem Uni-Modul gehört"),
+    }),
+  ])
+  .describe("PFLICHT. Vom Nutzer erfragt oder bestätigt, nie geraten.");
 
 Deno.serve(async (req: Request) => {
   // Kein CORS: Claude ruft den Konnektor serverseitig aus der Anthropic-Cloud
@@ -249,6 +291,8 @@ interface FolderRow {
   name: string;
 }
 
+type FolderWithDetails = FolderRow & FolderDetailColumns;
+
 interface SubfolderRow {
   id: string;
   folder_id: string;
@@ -296,7 +340,7 @@ function safe<A>(fn: (args: A) => Promise<ToolResult>): (args: A) => Promise<Too
 }
 
 function buildServer(userId: string): McpServer {
-  const server = new McpServer({ name: "teach-voice", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: "teach-voice", version: "1.1.0" }, { instructions: SERVER_INSTRUCTIONS });
 
   // --- Lesen ---------------------------------------------------------------
 
@@ -305,12 +349,14 @@ function buildServer(userId: string): McpServer {
     {
       title: "Teach-Bibliothek anzeigen",
       description:
-        "Zeigt alle Ordner und Unterordner des Nutzers mit IDs und Kartenanzahl. Immer zuerst aufrufen, bevor Ordner oder Karten angelegt werden.",
+        'Zeigt alle Ordner und Unterordner des Nutzers mit IDs, Kartenanzahl und Pflichtangaben (Hochschule, Modul, Professor, Semester). "angaben": null heißt, sie fehlen noch. Immer zuerst aufrufen, bevor Ordner oder Karten angelegt werden.',
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     safe(async () => {
       const [folders, subfolders, cards] = await Promise.all([
-        serviceRest<FolderRow[]>(`folders?user_id=eq.${userId}&select=id,name&order=position.asc,created_at.asc`),
+        serviceRest<FolderWithDetails[]>(
+          `folders?user_id=eq.${userId}&select=id,name,${FOLDER_DETAIL_SELECT}&order=position.asc,created_at.asc`
+        ),
         serviceRest<SubfolderRow[]>(
           `subfolders?user_id=eq.${userId}&select=id,folder_id,name&order=position.asc,created_at.asc`
         ),
@@ -328,6 +374,7 @@ function buildServer(userId: string): McpServer {
         return {
           id: folder.id,
           name: folder.name,
+          angaben: describeDetails(folder),
           karten_gesamt: folderTotal,
           unterordner: own.map((s) => ({
             id: s.id,
@@ -385,13 +432,17 @@ function buildServer(userId: string): McpServer {
     {
       title: "Ordner anlegen",
       description:
-        "Legt einen neuen, leeren Ober-Ordner an (z.B. für ein Fach) und gibt seine ID zurück. Vorher mit list_library prüfen, ob es einen passenden Ordner schon gibt.",
+        "Legt einen neuen, leeren Ober-Ordner für ein Fach bzw. Modul an und gibt seine ID zurück. Vorher mit list_library prüfen, ob es einen passenden Ordner schon gibt, und den Nutzer nach Hochschule, Modul, Professor und Semester fragen. Ohne diese Angaben geht es nicht.",
       inputSchema: z.object({
         name: z.string().trim().min(1).max(MAX_NAME_LENGTH).describe("Name des neuen Ordners"),
+        angaben: ANGABEN_SCHEMA,
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    safe(async ({ name }: { name: string }) => {
+    safe(async ({ name, angaben }: { name: string; angaben: AngabenEingabe }) => {
+      const details = prepareDetails(angaben);
+      if (!details.ok) return errorResult(details.fehler);
+
       // Doppelte Namen abfangen, z.B. wenn Claude nach einem Timeout erneut
       // versucht -- sonst entstehen zwei gleichnamige Ordner.
       const existing = await serviceRest<FolderRow[]>(`folders?user_id=eq.${userId}&select=id,name`);
@@ -404,13 +455,54 @@ function buildServer(userId: string): McpServer {
 
       // `position` bleibt beim DB-Default 0 wie beim Anlegen in der App: die
       // App sortiert nach `position, created_at`, der neue Ordner steht also hinten.
-      const inserted = await serviceRest<FolderRow[]>("folders?select=id,name", {
+      const inserted = await serviceRest<FolderWithDetails[]>(`folders?select=id,name,${FOLDER_DETAIL_SELECT}`, {
         method: "POST",
-        body: { user_id: userId, name },
+        body: { user_id: userId, name, ...details.columns },
         prefer: "return=representation",
       });
       const created = inserted[0];
-      return textResult({ angelegt: true, ordner: { id: created.id, name: created.name } });
+      return textResult({
+        angelegt: true,
+        ordner: { id: created.id, name: created.name, angaben: describeDetails(created) },
+      });
+    })
+  );
+
+  server.registerTool(
+    "set_folder_details",
+    {
+      title: "Pflichtangaben eines Ordners nachtragen",
+      description:
+        'Trägt Hochschule, Modul, Professor und Semester bei einem bestehenden Ordner nach, dem sie noch fehlen ("angaben": null in list_library). Vorher den Nutzer fragen, nie raten. Schon vorhandene Angaben werden NICHT überschrieben, die ändert nur der Nutzer in der App.',
+      inputSchema: z.object({
+        folder_id: z.uuid().describe("ID des Ordners aus list_library"),
+        angaben: ANGABEN_SCHEMA,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    safe(async ({ folder_id, angaben }: { folder_id: string; angaben: AngabenEingabe }) => {
+      const folder = await ownedFolder(userId, folder_id);
+      if (!folder) return errorResult("Ordner nicht gefunden. Rufe list_library auf, um die gültigen IDs zu sehen.");
+      if (hasDetails(folder)) return errorResult(alreadySetMessage(folder));
+
+      const details = prepareDetails(angaben);
+      if (!details.ok) return errorResult(details.fehler);
+
+      // Die Filter auf "noch leer" stehen auch in der Abfrage selbst: Hat der
+      // Nutzer die Angaben inzwischen in der App eingetragen, trifft sie keine
+      // Zeile und überschreibt nichts.
+      const updated = await serviceRest<FolderWithDetails[]>(
+        `folders?id=eq.${folder_id}&user_id=eq.${userId}&hochschule=is.null&kein_uni_modul=is.false&select=id,name,${FOLDER_DETAIL_SELECT}`,
+        { method: "PATCH", body: details.columns, prefer: "return=representation" }
+      );
+      if (updated.length === 0) {
+        const current = await ownedFolder(userId, folder_id);
+        return errorResult(current ? alreadySetMessage(current) : "Ordner nicht gefunden. Er wurde inzwischen gelöscht.");
+      }
+      return textResult({
+        gespeichert: true,
+        ordner: { id: updated[0].id, name: updated[0].name, angaben: describeDetails(updated[0]) },
+      });
     })
   );
 
@@ -418,7 +510,8 @@ function buildServer(userId: string): McpServer {
     "create_subfolder",
     {
       title: "Unterordner anlegen",
-      description: "Legt in einem bestehenden Ordner einen neuen, leeren Unterordner an und gibt seine ID zurück.",
+      description:
+        "Legt in einem bestehenden Ordner einen neuen, leeren Unterordner an und gibt seine ID zurück. Der Ordner braucht dafür seine Pflichtangaben (siehe set_folder_details).",
       inputSchema: z.object({
         folder_id: z.uuid().describe("ID des Ordners aus list_library"),
         name: z.string().trim().min(1).max(MAX_NAME_LENGTH).describe("Name des neuen Unterordners"),
@@ -426,9 +519,9 @@ function buildServer(userId: string): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     safe(async ({ folder_id, name }: { folder_id: string; name: string }) => {
-      const folders = await serviceRest<FolderRow[]>(`folders?id=eq.${folder_id}&user_id=eq.${userId}&select=id,name`);
-      const folder = folders[0];
+      const folder = await ownedFolder(userId, folder_id);
       if (!folder) return errorResult("Ordner nicht gefunden. Rufe list_library auf, um die gültigen IDs zu sehen.");
+      if (!hasDetails(folder)) return errorResult(missingDetailsMessage(folder));
 
       // Doppelte Namen abfangen, z.B. wenn Claude nach einem Timeout erneut
       // versucht -- sonst entstehen zwei gleichnamige Unterordner.
@@ -460,7 +553,7 @@ function buildServer(userId: string): McpServer {
     "add_flashcards",
     {
       title: "Karteikarten anlegen",
-      description: `Legt neue Karteikarten in einem Unterordner an (1-${MAX_CARDS_PER_CALL} pro Aufruf, für mehr einfach mehrmals aufrufen). Fragen, die es im Unterordner schon gibt, werden übersprungen.\n\n${CARD_STYLE_GUIDE}`,
+      description: `Legt neue Karteikarten in einem Unterordner an (1-${MAX_CARDS_PER_CALL} pro Aufruf, für mehr einfach mehrmals aufrufen). Fragen, die es im Unterordner schon gibt, werden übersprungen. Der Ober-Ordner braucht seine Pflichtangaben (siehe set_folder_details).\n\n${CARD_STYLE_GUIDE}`,
       inputSchema: z.object({
         subfolder_id: z.uuid().describe("ID des Unterordners aus list_library oder create_subfolder"),
         cards: z
@@ -485,6 +578,10 @@ function buildServer(userId: string): McpServer {
     safe(async ({ subfolder_id, cards }: { subfolder_id: string; cards: NewCard[] }) => {
       const subfolder = await ownedSubfolder(userId, subfolder_id);
       if (!subfolder) return errorResult("Unterordner nicht gefunden. Rufe list_library auf, um die gültigen IDs zu sehen.");
+
+      const folder = await ownedFolder(userId, subfolder.folder_id);
+      if (!folder) return errorResult("Ordner nicht gefunden. Rufe list_library auf, um die gültigen IDs zu sehen.");
+      if (!hasDetails(folder)) return errorResult(missingDetailsMessage(folder));
 
       // Kontrollpunkte säubern: Formatierung entfernen, leere und doppelte
       // raus. Bleibt bei einer Karte keiner übrig, wird NICHTS angelegt --
@@ -665,6 +762,27 @@ Die Kontrollpunkte müssen zur jeweiligen Musterantwort passen und denselben Reg
 }
 
 // MARK: - Datenzugriff (immer mit user_id-Filter, siehe Datei-Kopf)
+
+async function ownedFolder(userId: string, folderId: string): Promise<FolderWithDetails | null> {
+  const rows = await serviceRest<FolderWithDetails[]>(
+    `folders?id=eq.${folderId}&user_id=eq.${userId}&select=id,name,${FOLDER_DETAIL_SELECT}`
+  );
+  return rows[0] ?? null;
+}
+
+function missingDetailsMessage(folder: FolderRow): string {
+  return (
+    `Nichts angelegt: Dem Ordner "${folder.name}" (id ${folder.id}) fehlen die Pflichtangaben Hochschule, Modul, Professor und Semester. ` +
+    "Frag den Nutzer danach, trag sie mit set_folder_details nach und versuch es dann erneut. Rate nicht."
+  );
+}
+
+function alreadySetMessage(folder: FolderWithDetails): string {
+  return (
+    `Nichts geändert: Der Ordner "${folder.name}" hat schon Angaben (${JSON.stringify(describeDetails(folder))}). ` +
+    "Ändern kann sie nur der Nutzer in der App (Ordner öffnen, Abschnitt Modul)."
+  );
+}
 
 async function ownedSubfolder(userId: string, subfolderId: string): Promise<SubfolderRow | null> {
   const rows = await serviceRest<SubfolderRow[]>(
