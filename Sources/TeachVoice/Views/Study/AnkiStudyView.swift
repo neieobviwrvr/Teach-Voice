@@ -15,6 +15,7 @@ struct AnkiStudyView: View {
     @State private var queue: StudyQueue
     @State private var showAnswer = false
     @State private var isSaving = false
+    @State private var showDocument = false
 
     init(request: StudySessionRequest) {
         self.request = request
@@ -47,6 +48,17 @@ struct AnkiStudyView: View {
         }
         .navigationTitle(request.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                DeckDocumentButton {
+                    speech.stop()
+                    showDocument = true
+                }
+            }
+        }
+        .sheet(isPresented: $showDocument) {
+            DeckDocumentSheet(request: request, currentCardID: queue.current?.id)
+        }
         .onDisappear { speech.stop() }
     }
 

@@ -72,6 +72,11 @@ struct VoiceStudyView: View {
     /// Beim Wechsel in den Hintergrund angehalten -- beim Zurückkommen
     /// startet die aktuelle Karte neu (`handleScenePhase`).
     @State private var pausedInBackground = false
+    /// Das Dokument mit allen Fragen und Antworten liegt über der Runde.
+    @State private var showDocument = false
+    /// Für das Dokument angehalten -- nach dem Schließen startet die aktuelle
+    /// Karte neu (`openDocument`).
+    @State private var pausedForDocument = false
 
     /// `vorbereiten`: Bevor die erste Frage kommt, ist alles bereit --
     /// Mikrofonzugriff geklärt, Spracherkennung geladen, Stimme für die
@@ -119,7 +124,7 @@ struct VoiceStudyView: View {
                         onRepeatAll: { restartWithAllCards() },
                         onClose: { stopEverythingAndClose() }
                     )
-                } else if let card = feedback?.card ?? queue.current {
+                } else if let card = shownCard {
                     questionHeader(card)
                     statusArea
                     if phase == .selbstbewertung, let feedback {
@@ -177,6 +182,15 @@ struct VoiceStudyView: View {
         .onChange(of: scenePhase) { _, newPhase in handleScenePhase(newPhase) }
         .navigationTitle(request.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                DeckDocumentButton { openDocument() }
+                    .disabled(!canOpenDocument)
+            }
+        }
+        .sheet(isPresented: $showDocument, onDismiss: { resumeAfterDocument() }) {
+            DeckDocumentSheet(request: request, currentCardID: shownCard?.id)
+        }
         .task { startLoop() }
         .onDisappear { stopEverything() }
         .alert("Mikrofonzugriff benötigt", isPresented: $recorder.permissionDenied) {
@@ -189,6 +203,8 @@ struct VoiceStudyView: View {
 
     // MARK: - Ansicht
 
+    private var shownCard: Flashcard? { feedback?.card ?? queue.current }
+
     private var showsHoldButton: Bool {
         phase == .zuhoeren && !isFlipped && preparationError == nil && !queue.isFinished
     }
@@ -197,6 +213,16 @@ struct VoiceStudyView: View {
     /// wird (danach dauert es nur noch Sekunden bis zur Bewertung).
     private var canInterrupt: Bool {
         !isFlipped && !skipRequested && (phase == .vorlesen || phase == .zuhoeren)
+    }
+
+    /// Nicht während Erkennung und KI-Prüfung: die dauern nur Sekunden, und
+    /// Anhalten würde die gerade gesprochene Antwort verwerfen.
+    private var canOpenDocument: Bool {
+        switch phase {
+        case .vorbereiten, .transkribieren, .bewerten: return false
+        case .vorlesen, .zuhoeren: return !skipRequested && !isHoldingToThink
+        case .selbstbewertung, .fertig: return true
+        }
     }
 
     private var preparationView: some View {
@@ -861,10 +887,38 @@ struct VoiceStudyView: View {
             guard pausedInBackground else { return }
             pausedInBackground = false
             feedback = nil
-            startLoop()
+            if showDocument {
+                // Nicht unter dem offenen Dokument vorlesen oder aufnehmen.
+                phase = .vorbereiten
+                pausedForDocument = true
+            } else {
+                startLoop()
+            }
         default:
             break
         }
+    }
+
+    /// Öffnet das Dokument mitten in der Runde. Solange die Frage noch offen
+    /// ist, hält die Runde an (sonst liefe die Aufnahme darunter weiter); die
+    /// Karte wird NICHT gewertet und startet nach dem Schließen neu. Ist die
+    /// Karte schon umgedreht oder ausgewertet, bleibt alles stehen, wie es ist.
+    private func openDocument() {
+        guard canOpenDocument else { return }
+        if !isFlipped, phase == .vorlesen || phase == .zuhoeren {
+            stopEverything()
+            phase = .vorbereiten
+            pausedForDocument = true
+        } else {
+            speech.stop()
+        }
+        showDocument = true
+    }
+
+    private func resumeAfterDocument() {
+        guard pausedForDocument else { return }
+        pausedForDocument = false
+        startLoop()
     }
 
     private func stopEverythingAndClose() {

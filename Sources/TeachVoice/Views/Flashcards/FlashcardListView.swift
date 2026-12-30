@@ -21,6 +21,11 @@ struct FlashcardListView: View {
                 }
                 Section {
                     NavigationLink {
+                        DeckDocumentView(title: subfolder.name, cards: cards)
+                    } label: {
+                        IconRowLabel(DeckDocumentView.label, symbol: DeckDocumentView.symbol)
+                    }
+                    NavigationLink {
                         StatisticsView(scope: .subfolder(subfolder))
                     } label: {
                         IconRowLabel("Statistik", symbol: "chart.bar.fill")

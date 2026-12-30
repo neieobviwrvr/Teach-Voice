@@ -1,7 +1,7 @@
 # Teach (Voice)
 
 iOS-App (SwiftUI) für sprachbasiertes Karteikarten-Lernen an der Uni:
-- **TTS**: Frage wird primär mit einer Google-Cloud-WaveNet-Stimme vorgelesen (Edge Function `text-to-speech`, mit hartem Ausgabendeckel). Ohne Netz oder bei Problemen springt `AVSpeechSynthesizer` ein (nativ, offline, kostenlos).
+- **TTS**: Frage wird primär mit einer Google-Cloud-WaveNet-Stimme vorgelesen (Edge Function `text-to-speech`, mit hartem Ausgabendeckel). Die HD-Stimmen (Chirp 3 HD) gibt es nur für freigeschaltete Konten, geprüft auf dem Server. Ohne Netz oder bei Problemen springt `AVSpeechSynthesizer` ein (nativ, offline, kostenlos).
 - **STT**: Antwort wird per **Whisper-base** (lokal, on-device via [WhisperKit](https://github.com/argmaxinc/WhisperKit)/CoreML) transkribiert – kein Server-Roundtrip für die Spracherkennung.
 - **Backend**: [Supabase](https://supabase.com) (Postgres + Auth) – Ordner, Unterordner und Karteikarten sind je Nutzer isoliert (Row Level Security).
 
@@ -45,6 +45,10 @@ Die **Zielnote** (Profil → „Bewertung im Sprach-Modus“, `Core/Zielnote.swi
 Eine Lernrunde (`Core/StudyQueue.swift`) fragt nur **fällige und neue** Karten ab (ist nichts fällig, werden alle geübt). Falsche Karten kommen **in derselben Runde hinten wieder dran**, bis sie sitzen. Ein Lerntag beginnt um 4 Uhr (wie in Anki).
 
 **Prüfungstermin** (optional, pro Ordner, in der Ordner-Ansicht): Würde eine Karte erst nach der Prüfung wieder fällig, zieht die App die Wiederholung auf die Hälfte der verbleibenden Tage vor – jede Karte kommt vorher noch mindestens einmal dran, und die Abstände werden zur Prüfung hin kürzer.
+
+## Dokument mit allen Fragen und Antworten
+
+In jedem Unterordner und Ordner gibt es **Alle Fragen und Antworten** (`Views/Flashcards/DeckDocumentView.swift`): alle Karten untereinander zum Nachlesen. In einer Lernrunde öffnet das Dokument-Symbol oben rechts dieselbe Ansicht bei der aktuellen Frage, nach dem Schließen geht die Runde weiter. Es wird immer aus den Karten erzeugt und ist dadurch automatisch vollständig und aktuell.
 
 ## Statistik und Lernverlauf
 

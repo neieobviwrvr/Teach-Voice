@@ -28,6 +28,7 @@ struct SubfolderListView: View {
             if currentFolder.details == nil { detailsSection }
             actionsSection
             subfolderSection
+            documentSection
             planningSection
             if currentFolder.details != nil { detailsSection }
         }
@@ -153,6 +154,21 @@ struct SubfolderListView: View {
                 }
             } header: {
                 ListSectionHeader("Unterordner")
+            }
+        }
+    }
+
+    /// Alle Karten des Ordners zum Nachlesen, nach Unterordnern gegliedert.
+    @ViewBuilder
+    private var documentSection: some View {
+        let cards = library.allFlashcards(in: folder)
+        if !cards.isEmpty {
+            Section {
+                NavigationLink {
+                    DeckDocumentView(title: folder.name, cards: cards)
+                } label: {
+                    IconRowLabel(DeckDocumentView.label, symbol: DeckDocumentView.symbol)
+                }
             }
         }
     }
