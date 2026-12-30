@@ -10,7 +10,6 @@ final class WhisperTranscriber: ObservableObject {
         case notLoaded
         case downloading(progress: Double)
         case ready
-        case transcribing
         case failed(String)
     }
 
@@ -18,8 +17,8 @@ final class WhisperTranscriber: ObservableObject {
 
     private var whisperKit: WhisperKit?
     /// Läuft gerade ein Ladevorgang? Verhindert, dass zwei überlappende
-    /// `prepareIfNeeded()`-Aufrufe (z.B. einer aus `StudyView.task` beim
-    /// Öffnen, einer aus dem ersten `transcribe()`, falls der User schneller
+    /// `prepareIfNeeded()`-Aufrufe (z.B. einer aus `RootView.task` beim
+    /// Öffnen, einer aus dem ersten `recognize()`, falls der User schneller
     /// ist als der Modell-Download) jeweils ihr eigenes WhisperKit laden.
     private var loadingTask: Task<Void, Never>?
 
@@ -54,26 +53,41 @@ final class WhisperTranscriber: ObservableObject {
         loadingTask = nil
     }
 
-    /// Transkribiert eine zuvor aufgenommene WAV-Datei und gibt den erkannten Text zurück.
-    func transcribe(audioURL: URL) async -> String? {
+    /// Liest eine Aufnahme als 16-kHz-Mono-Samples ein.
+    nonisolated static func loadSamples(from url: URL) throws -> [Float] {
+        try AudioProcessor.loadAudioAsFloatArray(fromPath: url.path)
+    }
+
+    /// Erkennt den Text in `samples` (16 kHz, mono). Wird der umgebende Task
+    /// abgebrochen, hört WhisperKit nach dem aktuellen Wort auf.
+    func recognize(_ samples: [Float]) async throws -> String {
         await prepareIfNeeded()
-        guard let whisperKit else { return nil }
-        state = .transcribing
-        defer { state = .ready }
-        do {
-            // Sprache und Task explizit erzwingen: ohne diese Vorgabe
-            // entscheidet WhisperKit selbst per Auto-Erkennung/Task, was dazu
-            // führen kann, dass eine deutsche Antwort ins Englische übersetzt
-            // statt wortgetreu transkribiert wird. Die App ist für deutsch-
-            // sprachige Studierende gedacht, daher hart auf "de" statt auf
-            // Geräte-Locale o.ä.
-            let options = DecodingOptions(task: .transcribe, language: "de")
-            let results = try await whisperKit.transcribe(audioPath: audioURL.path, decodeOptions: options)
-            let text = results.map { $0.text }.joined(separator: " ")
-            return text.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            state = .failed(error.localizedDescription)
-            return nil
-        }
+        guard let whisperKit else { throw NotLoadedError() }
+        // Sprache und Task explizit erzwingen: ohne diese Vorgabe
+        // entscheidet WhisperKit selbst per Auto-Erkennung/Task, was dazu
+        // führen kann, dass eine deutsche Antwort ins Englische übersetzt
+        // statt wortgetreu transkribiert wird. Die App ist für deutsch-
+        // sprachige Studierende gedacht, daher hart auf "de" statt auf
+        // Geräte-Locale o.ä.
+        //
+        // Ist sich Whisper unsicher, rechnet es denselben Abschnitt noch
+        // einmal mit mehr Zufall, normalerweise bis zu fünfmal. Zwei
+        // Wiederholungen reichen: danach wird es vor allem langsam.
+        let options = DecodingOptions(task: .transcribe, language: "de", temperatureFallbackCount: 2)
+        let results: [TranscriptionResult] = try await whisperKit.transcribe(
+            audioArray: Self.padded(samples), decodeOptions: options
+        )
+        return results.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private struct NotLoadedError: Error {}
+
+    /// WhisperKit übergeht die letzte Sekunde einer Aufnahme, wenn sie nicht
+    /// mehr ins 30-Sekunden-Fenster passt, und Aufnahmen unter 1 s ganz.
+    /// Angehängte Stille verhindert, dass dort Wörter verloren gehen.
+    nonisolated static func padded(_ samples: [Float]) -> [Float] {
+        let second = SpeechActivity.sampleRate
+        let missing = samples.count > 29 * second ? second : max(0, second * 3 / 2 - samples.count)
+        return samples + [Float](repeating: 0, count: missing)
     }
 }

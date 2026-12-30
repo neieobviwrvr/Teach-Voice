@@ -13,12 +13,9 @@ final class AudioRecorder: NSObject, ObservableObject {
     /// die automatische Stille-Erkennung unzuverlässig macht (z.B. schwankender
     /// Lärmpegel) – z.B. per "Lösung abgeben"-Button gesetzt.
     private var manualStopRequested = false
-    /// Ergebnis der LETZTEN `recordUntilSilence`-Aufnahme: wurde überhaupt
-    /// einmal ein Pegel über der Stille-Schwelle gemessen? Erlaubt Aufrufern,
-    /// eine teure Transkription zu überspringen, wenn der User erkennbar gar
-    /// nichts gesagt hat (z.B. weil er nur einen Button getippt hat) --
-    /// spart in genau diesem Fall die Whisper-Latenz.
-    private(set) var lastRecordingDetectedSpeech = false
+    /// Wurde im letzten Teil der Aufnahme (seit der letzten Sprechpause, die
+    /// an `onPiece` ging) ein Pegel über der Stille-Schwelle gemessen?
+    private(set) var lastPieceDetectedSpeech = false
     /// "Halten zum Nachdenken" (`HoldToThinkButton`): solange gehalten wird,
     /// beendet Stille die Aufnahme nicht. Wird zu Beginn jeder Aufnahme
     /// zurückgesetzt, damit ein hängengebliebener Zustand nie in die nächste
@@ -60,6 +57,20 @@ final class AudioRecorder: NSObject, ObservableObject {
         // Kategorie/Modus.
         AudioSessionCoordinator.activate()
 
+        do {
+            let newRecorder = try makeRecorder()
+            recorder = newRecorder
+            newRecorder.record()
+            lastRecordingURL = newRecorder.url
+            isRecording = true
+            return true
+        } catch {
+            isRecording = false
+            return false
+        }
+    }
+
+    private func makeRecorder() throws -> AVAudioRecorder {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("answer-\(UUID().uuidString).wav")
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
@@ -69,18 +80,28 @@ final class AudioRecorder: NSObject, ObservableObject {
             AVLinearPCMIsFloatKey: false
         ]
 
-        do {
-            let newRecorder = try AVAudioRecorder(url: url, settings: settings)
-            newRecorder.isMeteringEnabled = true
-            recorder = newRecorder
-            newRecorder.record()
-            lastRecordingURL = url
-            isRecording = true
-            return true
-        } catch {
-            isRecording = false
-            return false
+        let newRecorder = try AVAudioRecorder(url: url, settings: settings)
+        newRecorder.isMeteringEnabled = true
+        return newRecorder
+    }
+
+    /// Schließt den bisherigen Teil ab und nimmt sofort in einer neuen Datei
+    /// weiter auf (eine laufende Aufnahme lässt sich nicht zuverlässig
+    /// mitlesen). Klappt das nicht, läuft der bisherige Teil einfach weiter
+    /// (`nil`) -- es geht nie etwas verloren.
+    private func startNextPiece() -> URL? {
+        guard let finished = recorder, let next = try? makeRecorder() else { return nil }
+        next.prepareToRecord()
+        finished.pause()
+        guard next.record() else {
+            next.deleteRecording()
+            finished.record()
+            return nil
         }
+        finished.stop()
+        recorder = next
+        lastRecordingURL = next.url
+        return finished.url
     }
 
     func startRecording() async {
@@ -126,6 +147,10 @@ final class AudioRecorder: NSObject, ObservableObject {
     /// wird, beendet Stille die Aufnahme nie, und statt `maxDuration` gilt
     /// `maxHoldDuration` als Obergrenze. Loslassen beendet sie sofort
     /// (siehe `RecordingStopRule`).
+    ///
+    /// `onPiece` bekommt bei jeder Sprechpause (`SpeechPauseRule`) den
+    /// abgeschlossenen Teil, damit er schon erkannt werden kann; zurück kommt
+    /// dann nur der Rest. Ohne `onPiece` bleibt es bei einer Datei.
     func recordUntilSilence(
         calibrationDuration: TimeInterval = 1.0,
         silenceMargin: Float = 12.0,
@@ -133,11 +158,12 @@ final class AudioRecorder: NSObject, ObservableObject {
         maxSilenceThresholdDB: Float = -20.0,
         silenceTimeout: TimeInterval = 3.0,
         maxDuration: TimeInterval = 45.0,
-        maxHoldDuration: TimeInterval = 300.0
+        maxHoldDuration: TimeInterval = 300.0,
+        onPiece: ((URL) -> Void)? = nil
     ) async -> URL? {
         manualStopRequested = false
         holdActive = false
-        lastRecordingDetectedSpeech = false
+        lastPieceDetectedSpeech = false
         guard await beginRecording() else { return nil }
 
         let pollInterval: TimeInterval = 0.2
@@ -148,6 +174,7 @@ final class AudioRecorder: NSObject, ObservableObject {
         // Wird erst true, sobald der Pegel einmal über der Stille-Schwelle
         // lag – erst dann darf `silenceElapsed` überhaupt zum Timeout führen.
         var hasDetectedSpeech = false
+        var pauseRule = SpeechPauseRule()
 
         while isRecording {
             try? await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
@@ -189,7 +216,7 @@ final class AudioRecorder: NSObject, ObservableObject {
             if level >= threshold {
                 // User spricht gerade (oder beginnt jetzt zu sprechen).
                 hasDetectedSpeech = true
-                lastRecordingDetectedSpeech = true
+                lastPieceDetectedSpeech = true
                 silenceElapsed = 0
             } else if hasDetectedSpeech {
                 // Stille zählt nur, nachdem der User schon mal wirklich
@@ -212,6 +239,12 @@ final class AudioRecorder: NSObject, ObservableObject {
                 maxHoldDuration: maxHoldDuration
             ) {
                 break
+            }
+
+            // Auch beim Halten: gerade dort wird viel nachgedacht.
+            if let onPiece, pauseRule.isPause(level: level, threshold: threshold), let piece = startNextPiece() {
+                lastPieceDetectedSpeech = false
+                onPiece(piece)
             }
         }
 

@@ -247,7 +247,7 @@ struct VoiceStudyView: View {
 
     private var preparationStatusText: String {
         switch transcriber.state {
-        case .ready, .transcribing:
+        case .ready:
             return "Stimme wird vorbereitet…"
         default:
             return "Spracherkennung wird geladen…"
@@ -636,11 +636,18 @@ struct VoiceStudyView: View {
         // Sicherheitsnetz: nie aufnehmen, solange noch etwas vorgelesen wird.
         speech.stop()
         phase = .zuhoeren
+        // Whisper arbeitet schon in den Sprechpausen mit, damit nach dem
+        // Abschicken höchstens noch der letzte Teil zu erkennen ist.
+        let whisper = transcriber
+        let live = LiveTranscript(decode: { try await whisper.recognize($0) })
+        defer { live.cancel() }
         let url = await recorder.recordUntilSilence(
             silenceTimeout: Self.denkpause,
             maxDuration: Self.maxAufnahme,
-            maxHoldDuration: Self.maxAufnahmeMitHalten
+            maxHoldDuration: Self.maxAufnahmeMitHalten,
+            onPiece: { live.add($0) }
         )
+        if Task.isCancelled || skipRequested || isFlipped { live.cancel(discarding: url) }
         if Task.isCancelled || recorder.permissionDenied { return nil }
         // Umgedreht/übersprungen während der Aufnahme: Aufnahme verwerfen,
         // keine Erkennung, keine KI-Kosten.
@@ -651,8 +658,7 @@ struct VoiceStudyView: View {
         var transcript: String?
         if let url {
             phase = .transkribieren
-            transcript = await transcriber.transcribe(audioURL: url)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            transcript = await live.finish(with: url, heardSpeech: recorder.lastPieceDetectedSpeech)
             if Task.isCancelled { return nil }
         }
 
