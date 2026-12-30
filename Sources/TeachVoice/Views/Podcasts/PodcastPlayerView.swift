@@ -34,14 +34,11 @@ struct PodcastPlayerView: View {
 
         return ScrollView {
             VStack(spacing: 28) {
-                Image(systemName: "waveform.circle.fill")
-                    .font(.system(size: 110))
-                    .foregroundStyle(Color.accentColor)
-                    .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
-                    .padding(.top, 24)
+                CardStackArtwork(symbol: "waveform", size: 170, isAnimating: player.isPlaying)
+                    .padding(.top, 20)
 
                 Text(podcast.title)
-                    .font(.title3.bold())
+                    .font(.title2.bold())
                     .multilineTextAlignment(.center)
 
                 VStack(spacing: 6) {
@@ -90,12 +87,13 @@ struct PodcastPlayerView: View {
                     .accessibilityLabel("30 Sekunden vor")
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.accent)
 
                 rateMenu
             }
             .padding()
         }
+        .themedScreen()
     }
 
     private var scrubBinding: Binding<Double> {
@@ -120,7 +118,8 @@ struct PodcastPlayerView: View {
             }
         } label: {
             Label("Tempo \(PodcastProgress.rateLabel(player.rate))", systemImage: "speedometer")
+                .actionSurface(.secondary)
         }
-        .buttonStyle(.bordered)
+        .frame(maxWidth: 220)
     }
 }

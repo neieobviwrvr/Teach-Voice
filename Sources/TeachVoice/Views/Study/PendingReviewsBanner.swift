@@ -8,12 +8,12 @@ struct PendingReviewsBanner: View {
     var body: some View {
         if library.pendingReviewCount > 0 {
             Label(text, systemImage: "icloud.slash")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 6)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
                 .accessibilityElement(children: .combine)
         }
     }

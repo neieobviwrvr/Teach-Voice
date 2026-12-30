@@ -107,7 +107,7 @@ struct VoiceStudyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 PendingReviewsBanner()
                 if let preparationError {
                     preparationFailedView(preparationError)
@@ -136,6 +136,7 @@ struct VoiceStudyView: View {
             }
             .padding()
         }
+        .themedScreen()
         // Beim Halten nie mitscrollen, auch wenn der Finger über die Seite fährt.
         .scrollDisabled(isHoldingToThink)
         // Außerhalb des Scroll-Inhalts: der Kreis verdeckt am festen Platz
@@ -161,7 +162,11 @@ struct VoiceStudyView: View {
                         }
                     }
                 )
-                .padding(.bottom, 8)
+                .padding(.bottom, 14)
+            } else if phase == .selbstbewertung, !isFlipped, let feedback {
+                // Fest unten, damit man bei langen Lösungen nicht erst
+                // scrollen muss, um zu bewerten.
+                assessmentBar(feedback)
             }
         }
         // Endet das Zuhören anders (z.B. "Fertig" mit einem zweiten Finger),
@@ -195,21 +200,23 @@ struct VoiceStudyView: View {
     }
 
     private var preparationView: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             ProgressView()
                 .controlSize(.large)
+                .padding(.bottom, 6)
             Text(preparationStatusText)
                 .font(.headline)
-                .multilineTextAlignment(.center)
             Text("Beim allerersten Start lädt die App einmalig die Spracherkennung herunter. Das kann bis zu einer Minute dauern, danach geht es in Sekunden.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
             Button("Abbrechen", role: .cancel) { stopEverythingAndClose() }
-                .buttonStyle(.bordered)
+                .buttonStyle(ActionButtonStyle(kind: .secondary))
+                .padding(.top, 10)
         }
-        .padding(.vertical, 40)
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .cardSurface()
     }
 
     private var preparationStatusText: String {
@@ -222,31 +229,26 @@ struct VoiceStudyView: View {
     }
 
     private func preparationFailedView(_ message: String) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 40))
-                .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Das hat nicht geklappt", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(Theme.teilweise.text)
             Text(message)
-                .multilineTextAlignment(.center)
-            Button {
+            Button("Erneut versuchen") {
                 preparationError = nil
                 startLoop()
-            } label: {
-                Text("Erneut versuchen").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(ActionButtonStyle())
+            .padding(.top, 6)
             Button("Zurück") { stopEverythingAndClose() }
-                .buttonStyle(.bordered)
+                .buttonStyle(ActionButtonStyle(kind: .secondary))
         }
-        .padding(.vertical, 40)
-        .frame(maxWidth: .infinity)
+        .cardSurface()
     }
 
     private func questionHeader(_ card: Flashcard) -> some View {
-        VStack(spacing: 12) {
-            Text(queue.progressText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        VStack(spacing: 14) {
+            SessionProgressHeader(queue: queue)
             FlipCard(angle: isFlipped ? 180 : 0) {
                 cardFront(card)
             } back: {
@@ -260,22 +262,20 @@ struct VoiceStudyView: View {
     private func cardFront(_ card: Flashcard) -> some View {
         let hint: String = canInterrupt ? "Dreht die Karte um und zeigt die Antwort." : ""
         let traits: AccessibilityTraits = canInterrupt ? .isButton : []
-        return VStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: 16) {
+            CardFaceHeader("Frage") {
+                if canInterrupt {
+                    Text("Antippen zeigt die Antwort")
+                }
+            }
             // Kein pauschales .bold(): sonst geht die im Editor gesetzte
             // Fett-Markierung unter.
             Text(flashcardMarkdown: card.question)
-                .font(.title2)
-                .multilineTextAlignment(.center)
-            if canInterrupt {
-                Label("Antippen für die Antwort", systemImage: "hand.tap")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                .font(phase == .selbstbewertung ? Font.title3 : Font.title2)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .cardSurface()
+        .contentShape(Theme.cardShape)
         .onTapGesture { flipCard() }
         .accessibilityAddTraits(traits)
         .accessibilityHint(hint)
@@ -285,213 +285,265 @@ struct VoiceStudyView: View {
     /// Nach dem Wegziehen des Kreises (`skippedWithSolution`) steht dort statt
     /// der Bewertung nur "Weiter" -- die Karte zählt dann fest als falsch.
     private func cardBack(_ card: Flashcard) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Antwort").font(.caption.bold()).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            CardFaceHeader("Antwort")
             Text(flashcardMarkdown: card.answer)
+                .font(.title3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
+            CardLine()
             if skippedWithSolution {
-                Label("Übersprungen – zählt als falsch", systemImage: "forward.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Übersprungen, zählt als falsch")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity)
-                Button {
-                    assess(.falsch, haptic: false)
-                } label: {
-                    Text("Weiter").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(pendingUrteil != nil)
+                Button("Weiter") { assess(.falsch, haptic: false) }
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(pendingUrteil != nil)
             } else {
                 Text("Wusstest du es?")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity)
-                HStack(spacing: 8) {
-                    assessmentButton(.falsch, vorschlag: nil, card: card)
-                    assessmentButton(.teilweise, vorschlag: nil, card: card)
-                    assessmentButton(.richtig, vorschlag: nil, card: card)
-                }
-                .disabled(pendingUrteil != nil)
+                assessmentButtons(vorschlag: nil, card: card)
+                    .disabled(pendingUrteil != nil)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .cardSurface()
     }
 
     @ViewBuilder
     private var statusArea: some View {
         switch phase {
         case .vorbereiten, .vorlesen:
-            Label("Frage wird vorgelesen…", systemImage: "speaker.wave.2")
-                .foregroundStyle(.secondary)
+            statusLabel("Frage wird vorgelesen…", symbol: "speaker.wave.2.fill", color: Color.secondary)
+                .padding(.top, 8)
         case .zuhoeren:
-            VStack(spacing: 10) {
-                if isHoldingToThink {
-                    Label("Denk in Ruhe nach – lass los, wenn du fertig bist", systemImage: "brain.head.profile")
-                        .foregroundStyle(.orange)
-                        .multilineTextAlignment(.center)
-                    Text("Weißt du es nicht? Zieh den Kreis an einen Bildschirmrand, bis er rot wird, und lass los – dann siehst du die Lösung, die Karte zählt als falsch.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                } else {
-                    Label("Ich höre zu – lass dir Zeit", systemImage: "mic.fill")
-                        .foregroundStyle(.red)
-                    Text("Die Aufnahme endet nach \(Int(Self.denkpause)) Sekunden Stille. Brauchst du länger, halte irgendwo auf den Bildschirm gedrückt – beim Loslassen wird ausgewertet. Fertig oder weißt es nicht? Tipp auf Fertig.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                Button {
-                    recorder.requestManualStop()
-                } label: {
-                    Label("Fertig", systemImage: "checkmark.circle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .trackGlobalFrame { holdExclusions.update("fertig", frame: $0) }
-            }
+            listeningArea
         case .transkribieren:
-            ProgressView("Antwort wird erkannt…")
+            busyLabel("Antwort wird erkannt…")
         case .bewerten:
-            ProgressView("KI prüft die Kernthemen…")
+            busyLabel("KI prüft die Kernthemen…")
         case .selbstbewertung, .fertig:
             EmptyView()
         }
     }
 
-    @ViewBuilder
+    private func statusLabel(_ text: String, symbol: String, color: Color) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .symbolEffect(.variableColor.iterative, isActive: true)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func busyLabel(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(text)
+                .font(.body.weight(.semibold))
+        }
+        .foregroundStyle(Color.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+    }
+
+    private var listeningArea: some View {
+        VStack(spacing: 8) {
+            if isHoldingToThink {
+                statusLabel("Denk in Ruhe nach", symbol: "waveform", color: Color.primary)
+                listeningHint("Lass los, wenn du fertig bist. Weißt du es nicht? Zieh den Kreis an einen Bildschirmrand, bis er rot wird, und lass los: Dann siehst du die Lösung, die Karte zählt als falsch.")
+            } else {
+                statusLabel("Ich höre zu, lass dir Zeit", symbol: "waveform", color: Theme.accent)
+                listeningHint("Endet nach \(Int(Self.denkpause)) Sekunden Stille. Brauchst du länger, halte irgendwo gedrückt. Fertig oder weißt es nicht? Tipp auf Fertig.")
+            }
+            Button("Fertig") { recorder.requestManualStop() }
+                .buttonStyle(ActionButtonStyle())
+                .trackGlobalFrame { holdExclusions.update("fertig", frame: $0) }
+                .padding(.top, 8)
+        }
+        .padding(.top, 8)
+    }
+
+    private func listeningHint(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Color.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func kiVorschlag(for feedback: Feedback) -> GradingResult.Urteil? {
+        feedback.result.map { zielnote.urteil(fromDeckungProzent: $0.deckungProzent) }
+    }
+
+    /// Auswertung einer gesprochenen Antwort. Bewertet wird unten in der
+    /// `assessmentBar`.
     private func feedbackPanel(_ feedback: Feedback) -> some View {
-        let vorschlag = feedback.result.map { zielnote.urteil(fromDeckungProzent: $0.deckungProzent) }
         let kurzloesung = feedback.result?.kurzloesung?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 18) {
             if let hinweis = feedback.hinweis {
                 Label(hinweis, systemImage: "info.circle")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
-
-            if let result = feedback.result, let vorschlag {
-                // Als String gebaut (nicht als LocalizedStringKey-Literal),
-                // damit das "%" nie als Format-Platzhalter gelesen wird.
-                let info = "\(Int(result.deckungProzent.rounded())) % der Kontrollpunkte getroffen · KI-Vorschlag bei Zielnote \(zielnote.anzeige): \(vorschlag.label)"
-                Text(info)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if let result = feedback.result, let vorschlag = kiVorschlag(for: feedback) {
+                scoreBlock(percent: result.deckungProzent, vorschlag: vorschlag)
             }
-
+            pointsBlock(feedback.result)
             if !kurzloesung.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Kurz gesagt").font(.caption.bold()).foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            speech.speak(kurzloesung)
-                        } label: {
-                            Label("Vorlesen", systemImage: "speaker.wave.2.fill")
-                                .font(.caption)
-                        }
-                    }
-                    Text(kurzloesung)
-                        .font(.title3)
-                }
+                shortAnswerBlock(kurzloesung)
             }
-
-            if let punkte = feedback.result?.punkte, !punkte.isEmpty {
-                kontrollpunkteListe(punkte)
-            } else if let fehlend = feedback.result?.fehlendeElemente, !fehlend.isEmpty {
-                // Ältere Server-Version ohne Einzelurteile.
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Gefehlt hat").font(.caption.bold()).foregroundStyle(.secondary)
-                    ForEach(fehlend, id: \.self) { element in
-                        Label(element, systemImage: "circle").font(.caption)
-                    }
-                }
-            }
-
-            if kurzloesung.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Musterantwort").font(.caption.bold()).foregroundStyle(.secondary)
-                    Text(flashcardMarkdown: feedback.card.answer)
-                }
-            } else {
-                DisclosureGroup("Ganze Musterantwort") {
-                    Text(flashcardMarkdown: feedback.card.answer)
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 4)
-                }
-                .font(.caption)
-            }
-
+            modelAnswerBlock(feedback.card, isCollapsed: !kurzloesung.isEmpty)
             if let transcript = feedback.transcript {
                 Text("Erkannt: \(transcript)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Text("Wie war deine Antwort?")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-            HStack(spacing: 8) {
-                assessmentButton(.falsch, vorschlag: vorschlag, card: feedback.card)
-                assessmentButton(.teilweise, vorschlag: vorschlag, card: feedback.card)
-                assessmentButton(.richtig, vorschlag: vorschlag, card: feedback.card)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
             }
         }
-        .padding()
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .cardSurface()
+    }
+
+    private func scoreBlock(percent: Double, vorschlag: GradingResult.Urteil) -> some View {
+        // Als String gebaut (nicht als LocalizedStringKey-Literal), damit das
+        // "%" nie als Format-Platzhalter gelesen wird.
+        let prozent = "\(Int(percent.rounded())) %"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(prozent)
+                    .font(.largeTitle.bold().monospacedDigit())
+                Spacer(minLength: 12)
+                Label(vorschlag.label, systemImage: vorschlag.symbol)
+                    .font(.headline)
+                    .foregroundStyle(vorschlag.tone.text)
+            }
+            ProgressView(value: min(max(percent / 100, 0), 1))
+                .tint(vorschlag.tone.fill)
+                .accessibilityHidden(true)
+            Text("der Kontrollpunkte getroffen, KI-Vorschlag bei Zielnote \(zielnote.anzeige)")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func pointsBlock(_ result: GradingResult?) -> some View {
+        if let punkte = result?.punkte, !punkte.isEmpty {
+            kontrollpunkteListe(punkte)
+        } else if let fehlend = result?.fehlendeElemente, !fehlend.isEmpty {
+            // Ältere Server-Version ohne Einzelurteile.
+            VStack(alignment: .leading, spacing: 6) {
+                blockTitle("Gefehlt hat")
+                ForEach(fehlend, id: \.self) { element in
+                    Label(element, systemImage: "circle").font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func blockTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.secondary)
+    }
+
+    private func shortAnswerBlock(_ kurzloesung: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                blockTitle("Kurz gesagt")
+                Spacer()
+                Button {
+                    speech.speak(kurzloesung)
+                } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Vorlesen")
+            }
+            Text(kurzloesung)
+                .font(.title3)
+        }
+    }
+
+    @ViewBuilder
+    private func modelAnswerBlock(_ card: Flashcard, isCollapsed: Bool) -> some View {
+        if isCollapsed {
+            DisclosureGroup {
+                Text(flashcardMarkdown: card.answer)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            } label: {
+                Text("Ganze Musterantwort")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                blockTitle("Musterantwort")
+                Text(flashcardMarkdown: card.answer)
+            }
+        }
     }
 
     /// Checkliste aller Kontrollpunkte mit dem Einzelurteil der KI -- so ist
     /// nachvollziehbar, woher die Prozentzahl kommt.
     private func kontrollpunkteListe(_ punkte: [GradingResult.Punkt]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Kontrollpunkte").font(.caption.bold()).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(punkte.enumerated()), id: \.offset) { _, punkt in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: punkt.status.symbol)
-                        .foregroundStyle(punkt.status.color)
+                        .foregroundStyle(punkt.status.tone.text)
                     Text(punkt.text)
-                        .font(.caption)
                         .foregroundStyle(punkt.status == .getroffen ? Color.secondary : Color.primary)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(punkt.status.accessibilityText): \(punkt.text)")
             }
         }
+        .font(.subheadline)
+    }
+
+    private func assessmentBar(_ feedback: Feedback) -> some View {
+        BottomActionBar {
+            Text("Wie war deine Antwort?")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+            assessmentButtons(vorschlag: kiVorschlag(for: feedback), card: feedback.card)
+        }
+    }
+
+    private func assessmentButtons(vorschlag: GradingResult.Urteil?, card: Flashcard) -> some View {
+        HStack(spacing: 8) {
+            assessmentButton(.falsch, vorschlag: vorschlag, card: card)
+            assessmentButton(.teilweise, vorschlag: vorschlag, card: card)
+            assessmentButton(.richtig, vorschlag: vorschlag, card: card)
+        }
     }
 
     /// Der von der KI vorgeschlagene Button ist gefüllt, die anderen nur
-    /// umrandet – ein Tap auf irgendeinen zählt.
-    @ViewBuilder
+    /// getönt – ein Tap auf irgendeinen zählt.
     private func assessmentButton(_ urteil: GradingResult.Urteil, vorschlag: GradingResult.Urteil?, card: Flashcard) -> some View {
-        let button = Button {
+        Button {
             assess(urteil)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 3) {
                 Text(urteil.label)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                 // Wann FSRS die Karte bei dieser Bewertung wieder zeigt.
                 Text(library.nextReviewLabel(for: queue.current ?? card, urteil: urteil))
-                    .font(.caption2)
-                    .opacity(0.85)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
-            .frame(maxWidth: .infinity)
         }
-        .tint(urteil.color)
-        .controlSize(.large)
-
-        if vorschlag == nil || vorschlag == urteil {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .buttonStyle(JudgementButtonStyle(tone: urteil.tone, isProminent: vorschlag == urteil))
     }
 
     // MARK: - Ablauf
@@ -840,14 +892,6 @@ extension GradingResult.Punkt.Status {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .getroffen: return .green
-        case .teilweise: return .orange
-        case .fehlt: return .red
-        }
-    }
-
     var accessibilityText: String {
         switch self {
         case .getroffen: return "Getroffen"
@@ -863,14 +907,6 @@ extension GradingResult.Urteil {
         case .richtig: return "Richtig"
         case .teilweise: return "Teilweise"
         case .falsch: return "Falsch"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .richtig: return .green
-        case .teilweise: return .orange
-        case .falsch: return .red
         }
     }
 }

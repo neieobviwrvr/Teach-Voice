@@ -199,11 +199,13 @@ struct FormattedTextField: View {
                     Image(systemName: "bold")
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityLabel("Fett")
 
                 if controller.supportsBullets {
                     Text("Tipp: \"- \" + Leertaste am Zeilenanfang = Aufzählungspunkt")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             RichAnswerEditor(controller: controller)

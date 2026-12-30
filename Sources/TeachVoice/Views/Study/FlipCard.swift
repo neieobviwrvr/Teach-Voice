@@ -42,15 +42,12 @@ struct SkipCardButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Label("Überspringen", systemImage: "forward.fill")
-                Text("zählt als falsch")
-                    .font(.caption2)
-                    .opacity(0.8)
-            }
-            .frame(maxWidth: .infinity)
+            (Text("Überspringen").fontWeight(.semibold) + Text(" · zählt als falsch"))
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(Color.gray)
+        .buttonStyle(TileButtonStyle())
     }
 }

@@ -276,15 +276,25 @@ struct HoldToThinkButton: View {
     }
 
     private var circleColor: Color {
-        if inSkipZone { return .red }
-        return isPressed ? .orange : .accentColor
+        if inSkipZone { return Theme.falsch.fill }
+        return isPressed ? Theme.marker : Theme.accentFill
+    }
+
+    private var symbolColor: Color {
+        if inSkipZone { return Theme.falsch.onFill }
+        return isPressed ? Theme.onMarker : .white
+    }
+
+    private var captionColor: Color {
+        if showTapHint { return Theme.teilweise.text }
+        return inSkipZone ? Theme.falsch.text : Color.secondary
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 18) {
             Text(caption)
-                .font(.caption.bold())
-                .foregroundStyle(showTapHint ? Color.orange : (inSkipZone ? Color.red : Color.secondary))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(captionColor)
                 .multilineTextAlignment(.center)
             circle
         }
@@ -304,7 +314,7 @@ struct HoldToThinkButton: View {
         ZStack {
             Circle()
                 .fill(circleColor)
-                .shadow(color: .black.opacity(isPressed ? 0.3 : 0.15), radius: isPressed ? 12 : 6, y: 4)
+                .shadow(color: .black.opacity(isPressed ? 0.25 : 0), radius: 12, y: 4)
             VStack(spacing: 2) {
                 if inSkipZone {
                     Image(systemName: "forward.fill")
@@ -323,9 +333,16 @@ struct HoldToThinkButton: View {
                     }
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(symbolColor)
         }
         .frame(width: Self.diameter, height: Self.diameter)
+        // Heller Ring nur in Ruhe; negatives Padding ändert die Größe nicht.
+        .background {
+            Circle()
+                .fill(Theme.accentSoft)
+                .padding(-10)
+                .opacity(isPressed ? 0 : 1)
+        }
         .scaleEffect(isPressed ? 1.12 : 1)
         // Die Animationen stehen bewusst VOR dem Offset: der Sprung unter den
         // Finger und das Mitziehen laufen ohne Verzögerung, nur das

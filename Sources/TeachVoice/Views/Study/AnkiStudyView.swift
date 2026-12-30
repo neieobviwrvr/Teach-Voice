@@ -23,33 +23,12 @@ struct AnkiStudyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 PendingReviewsBanner()
                 if let card = queue.current {
-                    countersRow
+                    SessionProgressHeader(queue: queue)
                     cardView(card)
-
-                    if showAnswer {
-                        HStack(spacing: 8) {
-                            ForEach(FSRSRating.allCases, id: \.self) { rating in
-                                ratingButton(rating, card: card)
-                            }
-                        }
-                    } else {
-                        Button {
-                            flip()
-                        } label: {
-                            Text("Antwort zeigen").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-
-                        // Statt "Beenden" (Simons Wunsch): ohne Umdrehen als
-                        // falsch werten ("Nochmal"), sofort weiter. Beenden
-                        // geht über den Zurück-Pfeil oben links.
-                        SkipCardButton { assess(.again) }
-                            .disabled(isSaving)
-                    }
+                    countersRow
                 } else {
                     SessionSummaryView(
                         queue: queue,
@@ -60,6 +39,12 @@ struct AnkiStudyView: View {
             }
             .padding()
         }
+        .themedScreen()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let card = queue.current {
+                actionBar(card)
+            }
+        }
         .navigationTitle(request.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { speech.stop() }
@@ -67,48 +52,70 @@ struct AnkiStudyView: View {
 
     // MARK: - Ansicht
 
+    /// Fest unten im Daumenbereich, damit die Buttons bei langen Antworten
+    /// nicht wegscrollen und beim Umdrehen an derselben Stelle bleiben.
+    private func actionBar(_ card: Flashcard) -> some View {
+        BottomActionBar {
+            if showAnswer {
+                HStack(spacing: 8) {
+                    ForEach(FSRSRating.allCases, id: \.self) { rating in
+                        ratingButton(rating, card: card)
+                    }
+                }
+            } else {
+                Button("Antwort zeigen") { flip() }
+                    .buttonStyle(ActionButtonStyle())
+                // Statt "Beenden" (Simons Wunsch): ohne Umdrehen als falsch
+                // werten ("Nochmal"), sofort weiter. Beenden geht über den
+                // Zurück-Pfeil oben links.
+                SkipCardButton { assess(.again) }
+                    .disabled(isSaving)
+            }
+        }
+    }
+
     /// Neu · Nochmal · Wiederholen, wie die farbigen Zähler in Anki/StudyFlash.
     private var countersRow: some View {
         let counts = queue.counts
-        return HStack(spacing: 0) {
-            counter(counts.neu, label: "Neu", color: .blue)
-            Divider().frame(height: 24)
-            counter(counts.nochmal, label: "Nochmal", color: .red)
-            Divider().frame(height: 24)
-            counter(counts.wiederholen, label: "Wiederholen", color: .green)
+        return HStack(spacing: 20) {
+            counter(counts.neu, label: "Neu", tone: Theme.neutral)
+            counter(counts.nochmal, label: "Nochmal", tone: Theme.falsch)
+            counter(counts.wiederholen, label: "Wiederholen", tone: Theme.richtig)
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func counter(_ value: Int, label: String, color: Color) -> some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 6) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text("\(value)").font(.title3.monospacedDigit())
-            }
-            Text(label).font(.caption2).foregroundStyle(.secondary)
+    private func counter(_ value: Int, label: String, tone: JudgementTone) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .foregroundStyle(Color.secondary)
+            Text("\(value)")
+                .fontWeight(.bold)
+                .monospacedDigit()
+                .foregroundStyle(tone.text)
         }
-        .frame(maxWidth: .infinity)
+        .font(.footnote)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)
     }
 
+    private func cardKind(_ card: Flashcard) -> String {
+        if queue.currentIsRepetition { return "Nochmal" }
+        return card.fsrsStability == nil ? "Neue Karte" : "Wiederholung"
+    }
+
     private func cardView(_ card: Flashcard) -> some View {
-        VStack(spacing: 16) {
-            HStack {
-                if queue.currentIsRepetition {
-                    Label("Nochmal", systemImage: "arrow.counterclockwise")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                } else if card.fsrsStability == nil {
-                    Label("Neu", systemImage: "sparkles")
-                        .font(.caption)
-                        .foregroundStyle(.blue)
-                }
-                Spacer()
+        VStack(alignment: .leading, spacing: 16) {
+            CardFaceHeader(cardKind(card)) {
                 Button {
                     speech.speak(FlashcardMarkdown.plainText(from: showAnswer ? card.answer : card.question))
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
+                        .font(.body)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Vorlesen")
@@ -116,25 +123,23 @@ struct AnkiStudyView: View {
 
             Text(flashcardMarkdown: card.question)
                 .font(showAnswer ? Font.headline : Font.title2)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if showAnswer {
-                Divider()
+                CardLine()
                 Text(flashcardMarkdown: card.answer)
                     .font(.title3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Label("Tippe auf die Karte, um die Antwort zu sehen", systemImage: "hand.tap")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 24)
+                Spacer(minLength: 24)
+                Text("Antippen zeigt die Antwort")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: 260)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .frame(minHeight: 280, alignment: .top)
+        .cardSurface()
+        .contentShape(Theme.cardShape)
         .onTapGesture {
             if !showAnswer { flip() }
         }
@@ -146,22 +151,18 @@ struct AnkiStudyView: View {
         Button {
             assess(rating)
         } label: {
-            VStack(spacing: 4) {
-                Image(systemName: rating.symbol)
-                    .font(.title3)
+            VStack(spacing: 3) {
                 Text(rating.label)
-                    .font(.footnote.bold())
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.65)
                 Text(library.nextReviewLabel(for: card, rating: rating))
-                    .font(.caption2)
-                    .opacity(0.85)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
-        .buttonStyle(.bordered)
-        .tint(rating.color)
+        .buttonStyle(JudgementButtonStyle(tone: rating.tone))
         .disabled(isSaving)
     }
 
@@ -200,25 +201,5 @@ struct AnkiStudyView: View {
     private func close() {
         speech.stop()
         dismiss()
-    }
-}
-
-extension FSRSRating {
-    var symbol: String {
-        switch self {
-        case .again: return "arrow.counterclockwise"
-        case .hard: return "tortoise"
-        case .good: return "checkmark.circle"
-        case .easy: return "star"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .again: return .red
-        case .hard: return .orange
-        case .good: return .blue
-        case .easy: return .green
-        }
     }
 }

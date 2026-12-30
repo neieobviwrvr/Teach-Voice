@@ -15,17 +15,14 @@ struct LocalFolderRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "folder.fill")
-                .font(.title2)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 30)
+            IconTile(symbol: "folder.fill")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
-                    .font(.headline)
+                    .font(.body.weight(.medium))
                     .lineLimit(2)
                 Text(countLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
             }
         }
         .padding(.vertical, 2)

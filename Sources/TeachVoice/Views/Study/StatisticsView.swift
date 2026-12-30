@@ -15,6 +15,8 @@ struct StatisticsView: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var logs: [ReviewLog] = []
     @State private var isLoading = true
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 54
 
     private var title: String {
         switch scope {
@@ -44,22 +46,24 @@ struct StatisticsView: View {
 
         return List {
             if isLoading {
-                HStack {
+                HStack(spacing: 10) {
                     ProgressView()
                     Text("Wird geladen…")
+                        .foregroundStyle(Color.secondary)
                 }
+                .listRowBackground(Color.clear)
             }
 
-            progressSection(stats)
             knowledgeSection(stats)
-            examSection(stats)
             dueSection(stats)
+            examSection(stats)
             historySection(history)
 
             if case .folder(let folder) = scope, library.subfolders(in: folder).count > 1 {
                 subfolderSection(folder)
             }
         }
+        .themedScreen()
         .navigationTitle("Statistik")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -68,38 +72,45 @@ struct StatisticsView: View {
 
     // MARK: - Abschnitte
 
-    private func progressSection(_ stats: LearningStats) -> some View {
+    private func knowledgeSection(_ stats: LearningStats) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(stats.learned) von \(stats.total) Karten gelernt")
-                    .font(.title3.bold())
-                ProgressView(value: stats.total == 0 ? 0 : Double(stats.learned) / Double(stats.total))
-                Text(stats.new == 0 ? String("Alle Karten wurden schon mindestens einmal gelernt.") : String("\(stats.new) noch neu"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.headline)
+                Text("Du weißt gerade etwa")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.top, 2)
+                Text(Self.percent(stats.knownNow))
+                    .font(Font.system(size: numberSize, weight: .heavy).width(.expanded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.top, 4)
+                if let learnedOnly = stats.knownNowLearned, stats.new > 0 {
+                    Text("Von den \(stats.learned) gelernten Karten sind es \(Self.percent(learnedOnly)). Neue Karten zählen als 0 %.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                }
+                learnedBar(stats)
+                    .padding(.top, 20)
             }
-            .padding(.vertical, 4)
-        } header: {
-            Text("\(title) · Fortschritt")
+            .cardSurface()
+            .plainListRow()
+        } footer: {
+            Text("FSRS schätzt für jede gelernte Karte, wie wahrscheinlich du sie genau jetzt noch weißt – je länger die letzte Wiederholung her ist und je weniger stabil die Karte sitzt, desto niedriger.")
         }
     }
 
-    private func knowledgeSection(_ stats: LearningStats) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Du weißt aktuell geschätzt \(Self.percent(stats.knownNow)) dieses Bereichs")
-                    .font(.title3.bold())
-                if let learnedOnly = stats.knownNowLearned, stats.new > 0 {
-                    Text("Von den \(stats.learned) gelernten Karten: \(Self.percent(learnedOnly)). Neue Karten zählen als 0 %.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
-        } header: {
-            Text("Wie viel du gerade weißt")
-        } footer: {
-            Text("FSRS schätzt für jede gelernte Karte, wie wahrscheinlich du sie genau jetzt noch weißt – je länger die letzte Wiederholung her ist und je weniger stabil die Karte sitzt, desto niedriger.")
+    private func learnedBar(_ stats: LearningStats) -> some View {
+        let fraction = stats.total == 0 ? 0 : Double(stats.learned) / Double(stats.total)
+        let rest = stats.new == 0 ? "" : ", \(stats.new) noch neu"
+        return VStack(alignment: .leading, spacing: 7) {
+            ProgressView(value: fraction)
+                .tint(Theme.accent)
+                .accessibilityHidden(true)
+            Text("\(stats.learned) von \(stats.total) Karten gelernt\(rest)")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
         }
     }
 
@@ -107,40 +118,64 @@ struct StatisticsView: View {
     private func examSection(_ stats: LearningStats) -> some View {
         if let exam = stats.exam {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Am Prüfungstag voraussichtlich \(Self.percent(exam.withPlan)) abrufbar")
-                        .font(.title3.bold())
-                    Text("wenn du nach Plan wiederholst – noch \(exam.daysLeft) Tag\(exam.daysLeft == 1 ? "" : "e") bis zum \(exam.examDate.formatted(date: .abbreviated, time: .omitted)).")
-                        .font(.subheadline)
-                    Text("Ohne weiteres Lernen wären es nur \(Self.percent(exam.withoutReview)).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                LabeledContent("Wenn du nach Plan lernst") {
+                    Text(Self.percent(exam.withPlan))
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundStyle(Color.primary)
                 }
-                .padding(.vertical, 4)
+                LabeledContent("Ohne weiteres Lernen") {
+                    Text(Self.percent(exam.withoutReview))
+                        .font(.title3.bold().monospacedDigit())
+                }
+                LabeledContent("Termin", value: "\(exam.examDate.formatted(date: .abbreviated, time: .omitted)), noch \(exam.daysLeft) Tag\(exam.daysLeft == 1 ? "" : "e")")
             } header: {
-                Text("Prüfung")
+                ListSectionHeader("So viel weißt du in der Prüfung")
             } footer: {
                 Text("Annahme für „nach Plan“: Du wiederholst jede Karte, sobald sie fällig ist, und weißt sie dann (Bewertung „Gut“). Neue Karten lernst du ab heute. Die echte Zahl hängt davon ab, wie gut du die Karten tatsächlich weißt.")
             }
         } else if examDate == nil {
             Section {
                 Text("Leg in der Ordner-Ansicht einen Prüfungstermin fest, dann siehst du hier, wie viel du am Prüfungstag voraussichtlich weißt.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
             } header: {
-                Text("Prüfung")
+                ListSectionHeader("Prüfung")
             }
         }
     }
 
     private func dueSection(_ stats: LearningStats) -> some View {
-        Section("Fällig") {
-            LabeledContent("Heute", value: "\(stats.dueToday) Karten")
-            LabeledContent("Nächste 7 Tage", value: "\(stats.dueNext7Days) Karten")
-            if stats.new > 0 {
-                LabeledContent("Neu", value: "\(stats.new) Karten")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return Section {
+            layout {
+                statTile("\(stats.dueToday)", label: "heute fällig", isMarked: stats.dueToday > 0)
+                statTile("\(stats.dueNext7Days)", label: "in 7 Tagen")
+                statTile("\(stats.new)", label: "noch neu")
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .plainListRow()
         }
+    }
+
+    private func statTile(_ value: String, label: String, isMarked: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.title2.bold().monospacedDigit())
+                .foregroundStyle(isMarked ? Theme.onMarker : Color.primary)
+                .padding(.horizontal, isMarked ? 8 : 0)
+                .background {
+                    if isMarked { MarkerStroke().fill(Theme.marker) }
+                }
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func historySection(_ history: LearningHistory) -> some View {
@@ -154,7 +189,8 @@ struct StatisticsView: View {
                     x: .value("Tag", day.date, unit: .day),
                     y: .value("Bewertungen", day.reviews)
                 )
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.accent)
+                .cornerRadius(4)
             }
             .chartXAxis {
                 AxisMarks(values: .stride(by: .day, count: 3)) { _ in
@@ -165,28 +201,36 @@ struct StatisticsView: View {
             .frame(height: 140)
             .padding(.vertical, 4)
         } header: {
-            Text("Lernverlauf")
+            ListSectionHeader("Lernverlauf")
         } footer: {
             Text("Bewertungen pro Tag in den letzten 14 Tagen. Ein Lerntag beginnt um 4 Uhr. Der Verlauf wird ab diesem Update aufgezeichnet.")
         }
     }
 
     private func subfolderSection(_ folder: Folder) -> some View {
-        Section("Unterordner") {
+        Section {
             ForEach(library.subfolders(in: folder)) { subfolder in
-                let subStats = LearningStats.compute(
-                    cards: library.flashcards(in: subfolder),
-                    examDate: nil
-                )
-                NavigationLink {
-                    StatisticsView(scope: .subfolder(subfolder))
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(subfolder.name)
-                        Text("\(subStats.learned)/\(subStats.total) gelernt · weißt du zu \(Self.percent(subStats.knownNow))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                subfolderRow(subfolder)
+            }
+        } header: {
+            ListSectionHeader("Unterordner")
+        }
+    }
+
+    private func subfolderRow(_ subfolder: Subfolder) -> some View {
+        let subStats = LearningStats.compute(cards: library.flashcards(in: subfolder), examDate: nil)
+        let fraction = subStats.total == 0 ? 0 : Double(subStats.learned) / Double(subStats.total)
+        return NavigationLink {
+            StatisticsView(scope: .subfolder(subfolder))
+        } label: {
+            HStack(spacing: 12) {
+                LearnedRing(fraction: fraction)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subfolder.name)
+                        .font(.body.weight(.medium))
+                    Text("\(subStats.learned) von \(subStats.total) gelernt, weißt du zu \(Self.percent(subStats.knownNow))")
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
                 }
             }
         }

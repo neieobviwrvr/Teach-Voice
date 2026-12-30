@@ -69,15 +69,7 @@ struct SummaryListView: View {
     @ViewBuilder
     private var downloadHint: some View {
         if summaries.downloadingId != nil {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Datei wird geladen…")
-                    .font(.footnote)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .padding(.top, 4)
+            ProgressCapsule(text: "Datei wird geladen…")
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
@@ -230,10 +222,12 @@ private struct SummaryFolderScreen: View {
             }
             cloudNotices
             if !visibleFolders.isEmpty {
-                Section("Ordner") {
+                Section {
                     ForEach(visibleFolders) { folder in
                         folderRow(folder)
                     }
+                } header: {
+                    ListSectionHeader("Ordner")
                 }
             }
             if !items.isEmpty {
@@ -242,7 +236,7 @@ private struct SummaryFolderScreen: View {
                         row(summary)
                     }
                 } header: {
-                    if isRoot, !isSearching, !allFolders.isEmpty { Text("Ohne Ordner") }
+                    if isRoot, !isSearching, !allFolders.isEmpty { ListSectionHeader("Ohne Ordner") }
                 }
             }
             if isRoot, !isSearching, !summaries.summaries.isEmpty {
@@ -253,6 +247,7 @@ private struct SummaryFolderScreen: View {
                 }
             }
         }
+        .themedScreen()
         .refreshable { await summaries.syncNow() }
         .overlay { emptyState }
     }
@@ -280,11 +275,11 @@ private struct SummaryFolderScreen: View {
     /// selbst ins Konto, nur mit diesem Tipp.
     private var deviceEntriesBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(deviceEntriesTitle, systemImage: "iphone")
-                .font(.subheadline.weight(.semibold))
+            Text(deviceEntriesTitle)
+                .font(.headline)
             Text("Übernimm sie in dein Konto, dann sind sie auf all deinen Geräten abrufbar.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
             Button(action: onMoveToCloud) {
                 if summaries.isMovingToCloud {
                     ProgressView()
@@ -292,10 +287,11 @@ private struct SummaryFolderScreen: View {
                     Text("In die Cloud übernehmen")
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(ActionButtonStyle(kind: .secondary))
             .disabled(summaries.isMovingToCloud)
+            .padding(.top, 4)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
     }
 
     private var deviceEntriesTitle: String {
@@ -325,9 +321,9 @@ private struct SummaryFolderScreen: View {
                     Text(emptyStateHint)
                 } actions: {
                     Button("Datei importieren", action: onImport)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(ActionButtonStyle())
                     Button("Ordner anlegen") { folderRequest = .create(movingItem: nil) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ActionButtonStyle(kind: .secondary))
                 }
             } else if !isRoot, !isSearching, items.isEmpty {
                 ContentUnavailableView {
@@ -411,18 +407,15 @@ private struct SummaryFolderScreen: View {
             onOpen(summary)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: summary.kind.symbol)
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 30)
+                IconTile(symbol: summary.kind.symbol)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(summary.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.primary)
                         .lineLimit(2)
                     Text(detailText(for: summary))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 8)
                 statusIcon(for: summary)

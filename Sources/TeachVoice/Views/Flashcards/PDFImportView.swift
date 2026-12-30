@@ -58,12 +58,14 @@ struct PDFImportView: View {
                 if let errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.falsch.text)
                         .padding()
                 }
                 currentPhase
             }
-            .navigationTitle("Unterordner aus PDF erstellen")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+            .navigationTitle("Karten aus PDF")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -96,24 +98,21 @@ struct PDFImportView: View {
     // MARK: - Phase 1: Dateien wählen
 
     private var filePickerSection: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("Bis zu \(maxPDFCount) PDFs auswählen (je max. 50MB)")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-            Text("Nur Text wird ausgelesen – Diagramme/Bilder werden aktuell noch nicht berücksichtigt.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
+            CardStackArtwork(symbol: "doc.text.fill", size: 110)
+                .padding(.bottom, 10)
+            Text("Bis zu \(maxPDFCount) PDFs auswählen")
+                .font(.title2.bold())
+            Text("Je höchstens 50 MB. Gelesen wird nur der Text, Bilder und Diagramme noch nicht.")
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+            Spacer()
             Button("PDFs auswählen") { showFilePicker = true }
-                .buttonStyle(.borderedProminent)
-            Spacer()
+                .buttonStyle(ActionButtonStyle())
         }
-        .padding()
+        .multilineTextAlignment(.center)
+        .padding(20)
     }
 
     private func handleFileImportResult(_ result: Result<[URL], Error>) {
@@ -147,46 +146,61 @@ struct PDFImportView: View {
     // MARK: - Phase 2: Name + Anzahl wählen
 
     private var countSelectionSection: some View {
-        VStack(spacing: 16) {
-            Text("Ausgewählt:").font(.caption).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                nameCard
+                answerStyleCard
+                countCard
+            }
+            .padding()
+        }
+    }
+
+    private var nameCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Name des neuen Unterordners")
+                .font(.headline)
+            TextField("Name", text: $subfolderName)
+                .padding(12)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             ForEach(selectedURLs, id: \.self) { url in
-                Text(url.lastPathComponent).font(.footnote)
+                Label(url.lastPathComponent, systemImage: "doc.text")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
             }
+        }
+        .cardSurface()
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Name des neuen Unterordners").font(.caption).foregroundStyle(.secondary)
-                TextField("Name", text: $subfolderName)
-                    .textFieldStyle(.roundedBorder)
-            }
-            .padding(.horizontal)
-
-            Divider().padding(.vertical, 4)
+    private var answerStyleCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Wie sollen die Musterantworten sein?")
                 .font(.headline)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 styleButton(.kompakt)
                 styleButton(.umfassend)
             }
-            .padding(.horizontal)
-
-            Spacer()
-            Text("Wie viele Fragen sollen (pro Datei) generiert werden?")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            Text("GPT füllt nicht künstlich auf, wenn weniger wirklich wichtig ist.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            countButton(label: "Wenig", subtitle: "bis zu 12", value: 12)
-            countButton(label: "Mittel", subtitle: "bis zu 18", value: 18)
-            countButton(label: "Viele", subtitle: "bis zu 25", value: 25)
-            Spacer()
         }
-        .padding()
+        .cardSurface()
+    }
+
+    private var countCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Wie viele Karten pro Datei?")
+                    .font(.headline)
+                Text("Startet sofort. Gibt der Text weniger her, werden es weniger.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
+            }
+            HStack(spacing: 8) {
+                countButton(label: "Wenig", subtitle: "bis zu 12", value: 12)
+                countButton(label: "Mittel", subtitle: "bis zu 18", value: 18)
+                countButton(label: "Viele", subtitle: "bis zu 25", value: 25)
+            }
+        }
+        .cardSurface()
     }
 
     private var isNameValid: Bool { !subfolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -197,32 +211,24 @@ struct PDFImportView: View {
             answerStyle = style
         } label: {
             VStack(spacing: 2) {
-                Text(style.label).font(.subheadline.bold())
-                Text(style.subtitle).font(.caption2)
+                Text(style.label).font(.subheadline.weight(.semibold))
+                Text(style.subtitle).font(.caption)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
         }
-        .buttonStyle(.bordered)
-        .tint(isSelected ? .accentColor : .secondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
-        )
+        .buttonStyle(JudgementButtonStyle(tone: Theme.neutral, isProminent: isSelected))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func countButton(label: String, subtitle: String, value: Int) -> some View {
         Button {
             startProcessing(maxPerFile: value)
         } label: {
-            VStack {
-                Text(label).font(.headline)
-                Text(subtitle).font(.caption2)
+            VStack(spacing: 2) {
+                Text(label).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(JudgementButtonStyle(tone: Theme.neutral))
         .disabled(!isNameValid)
     }
 
@@ -301,10 +307,11 @@ struct PDFImportView: View {
                             candidateRow($candidate)
                         }
                     } header: {
-                        Text("\(selectedCount) von \(candidates.count) ausgewählt")
+                        ListSectionHeader("\(selectedCount) von \(candidates.count) ausgewählt")
                     }
                 }
-                saveButton
+                .themedScreen()
+                BottomActionBar { saveButton }
             }
         }
     }
@@ -315,14 +322,16 @@ struct PDFImportView: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: candidate.wrappedValue.isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(candidate.wrappedValue.isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(candidate.wrappedValue.isSelected ? Theme.accent : Color.secondary)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(candidate.wrappedValue.question.frage).font(.subheadline.bold())
-                    Text(candidate.wrappedValue.question.musterantwort).font(.caption).foregroundStyle(.secondary)
-                    Text(candidate.wrappedValue.sourceFileName).font(.caption2).foregroundStyle(.tertiary)
+                    Text(candidate.wrappedValue.question.frage).font(.body.weight(.medium))
+                    Text(candidate.wrappedValue.question.musterantwort).font(.footnote).foregroundStyle(Color.secondary)
+                    Text(candidate.wrappedValue.sourceFileName).font(.caption).foregroundStyle(Color.secondary)
                 }
+                Spacer(minLength: 0)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -332,13 +341,12 @@ struct PDFImportView: View {
             saveSelected()
         } label: {
             if isSaving {
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().tint(.white)
             } else {
-                Text("Unterordner \"\(subfolderName)\" mit \(selectedCount) Karten anlegen").frame(maxWidth: .infinity)
+                Text("Unterordner mit \(selectedCount) Karten anlegen")
             }
         }
-        .buttonStyle(.borderedProminent)
-        .padding()
+        .buttonStyle(ActionButtonStyle())
         .disabled(selectedCount == 0 || isSaving)
     }
 

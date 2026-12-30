@@ -17,6 +17,7 @@ struct RootView: View {
                 AuthView()
             }
         }
+        .tint(Theme.accent)
         .animation(.default, value: auth.isAuthenticated)
         .animation(.default, value: auth.isGuest)
         // Datenquelle des LibraryStore folgt dem Auth-Modus: Cloud-Login hat
@@ -90,16 +91,7 @@ struct MainTabView: View {
         // Datei aus dem Teilen-Menü einer anderen App wird gerade übernommen.
         .overlay(alignment: .top) {
             if let fileName = router.importingFileName {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("„\(fileName)“ wird übernommen…")
-                        .font(.footnote)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.top, 4)
+                ProgressCapsule(text: "„\(fileName)“ wird übernommen…")
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

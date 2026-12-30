@@ -16,15 +16,14 @@ struct FlashcardListView: View {
         List {
             if !cards.isEmpty {
                 Section {
-                    Button {
-                        studyScope = StudyScope(title: subfolder.name, cards: cards)
-                    } label: {
-                        Label("Lernen", systemImage: "graduationcap")
-                    }
+                    summaryCard
+                        .plainListRow()
+                }
+                Section {
                     NavigationLink {
                         StatisticsView(scope: .subfolder(subfolder))
                     } label: {
-                        Label("Statistik", systemImage: "chart.bar.xaxis")
+                        IconRowLabel("Statistik", symbol: "chart.bar.fill")
                     }
                 }
             }
@@ -34,10 +33,7 @@ struct FlashcardListView: View {
                     Button {
                         editingCard = card
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(flashcardMarkdown: card.question).font(.body)
-                            Text(flashcardMarkdown: card.answer).font(.caption).foregroundStyle(.secondary)
-                        }
+                        cardRow(card)
                     }
                     .buttonStyle(.plain)
                     .swipeActions(edge: .trailing) {
@@ -51,7 +47,7 @@ struct FlashcardListView: View {
                         } label: {
                             Label("Bearbeiten", systemImage: "pencil")
                         }
-                        .tint(.orange)
+                        .tint(Theme.accentFill)
                     }
                 }
                 .onDelete { offsets in
@@ -61,11 +57,14 @@ struct FlashcardListView: View {
                     }
                 }
             } header: {
-                Text("\(cards.count) Karteikarten")
+                if !cards.isEmpty { ListSectionHeader("Karten") }
             } footer: {
-                Text("Tippe auf eine Karte, um Frage oder Antwort nachträglich zu ändern.")
+                if !cards.isEmpty {
+                    Text("Tippe auf eine Karte, um Frage oder Antwort zu ändern.")
+                }
             }
         }
+        .themedScreen()
         .navigationTitle(subfolder.name)
         .navigationDestination(item: $studyRequest) { request in
             StudySessionView(request: request)
@@ -110,5 +109,50 @@ struct FlashcardListView: View {
                 await library.updateFlashcard(card, question: question, answer: answer)
             }
         }
+    }
+
+    /// Stand dieses Unterordners und der Start der Lernrunde.
+    private var summaryCard: some View {
+        let status = DeckStatus(cards: cards)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if status.heute > 0 {
+                    DueChip(count: status.heute)
+                    Text("heute dran")
+                } else {
+                    Label("Für heute fertig", systemImage: "checkmark")
+                        .foregroundStyle(Theme.richtig.text)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.headline)
+            VStack(alignment: .leading, spacing: 7) {
+                ProgressView(value: status.learnedFraction)
+                    .tint(Theme.accent)
+                    .accessibilityHidden(true)
+                Text("\(status.gelernt) von \(status.total) Karten gelernt")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
+            }
+            Button("Lernen") {
+                studyScope = StudyScope(title: subfolder.name, cards: cards)
+            }
+            .buttonStyle(ActionButtonStyle())
+        }
+        .cardSurface()
+    }
+
+    private func cardRow(_ card: Flashcard) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(flashcardMarkdown: card.question)
+                .font(.body)
+            Text(flashcardMarkdown: card.answer)
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }

@@ -23,119 +23,11 @@ struct SubfolderListView: View {
 
     var body: some View {
         List {
-            examSection
-
-            if !library.subfolders(in: folder).isEmpty {
-                Section {
-                    NavigationLink {
-                        StatisticsView(scope: .folder(currentFolder))
-                    } label: {
-                        Label("Statistik", systemImage: "chart.bar.xaxis")
-                    }
-                }
-            }
-
-            if library.subfolders(in: folder).count > 1 {
-                Section {
-                    Button {
-                        Task { await startWholeFolder() }
-                    } label: {
-                        HStack {
-                            Label("Ganzen Ordner lernen", systemImage: "graduationcap")
-                            if isPreparingStudy {
-                                Spacer()
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .disabled(isPreparingStudy)
-                } footer: {
-                    Text("Fragt die Karten aller Unterordner zusammen ab.")
-                }
-            }
-
-            // Bewusst zentriert statt oben rechts im Toolbar (Simons
-            // Entscheidung) – der Haupt-Einstiegspunkt für neue Unterordner,
-            // sowohl manuell als auch per PDF-Import, der jetzt hier statt in
-            // FlashcardListView lebt (er erstellt einen KOMPLETTEN neuen
-            // Unterordner samt Karten, statt Karten in einen bestehenden
-            // einzufügen).
-            Section {
-                HStack {
-                    Spacer()
-                    Menu {
-                        Button {
-                            showAddSubfolder = true
-                        } label: {
-                            Label("Manuell erstellen", systemImage: "folder.badge.plus")
-                        }
-                        Button {
-                            showPDFImport = true
-                        } label: {
-                            Label("Aus PDF erstellen", systemImage: "doc.text.magnifyingglass")
-                        }
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 44))
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 8)
-                .listRowBackground(Color.clear)
-            }
-
-            // Als Zeile INNERHALB der Liste statt als `.overlay` – ein
-            // Overlay würde den zentrierten Plus-Button oben sonst
-            // mitverdecken, statt nur "kein Inhalt" zu signalisieren.
-            if library.subfolders(in: folder).isEmpty {
-                Section {
-                    ContentUnavailableView(
-                        "Noch keine Unterordner",
-                        systemImage: "folder.badge.plus",
-                        description: Text("Tippe oben auf das Plus, um manuell oder per PDF-Import einen Unterordner anzulegen.")
-                    )
-                    .listRowBackground(Color.clear)
-                }
-            }
-
-            ForEach(library.subfolders(in: folder)) { subfolder in
-                NavigationLink(value: subfolder) {
-                    VStack(alignment: .leading) {
-                        Label(subfolder.name, systemImage: "folder")
-                        Text("\(library.flashcards(in: subfolder).count) Karten")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .contextMenu {
-                    Button {
-                        renamingSubfolder = subfolder
-                        renameText = subfolder.name
-                    } label: {
-                        Label("Umbenennen", systemImage: "pencil")
-                    }
-                    Button(role: .destructive) {
-                        Task { await library.deleteSubfolder(subfolder) }
-                    } label: {
-                        Label("Löschen", systemImage: "trash")
-                    }
-                }
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) {
-                        Task { await library.deleteSubfolder(subfolder) }
-                    } label: {
-                        Label("Löschen", systemImage: "trash")
-                    }
-                    Button {
-                        renamingSubfolder = subfolder
-                        renameText = subfolder.name
-                    } label: {
-                        Label("Umbenennen", systemImage: "pencil")
-                    }
-                    .tint(.orange)
-                }
-            }
+            actionsSection
+            subfolderSection
+            planningSection
         }
+        .themedScreen()
         .navigationDestination(for: Subfolder.self) { subfolder in
             FlashcardListView(subfolder: subfolder)
         }
@@ -187,12 +79,130 @@ struct SubfolderListView: View {
         }
     }
 
-    // MARK: - Prüfungstermin
+    // MARK: - Abschnitte
+
+    private var subfolders: [Subfolder] { library.subfolders(in: folder) }
+
+    private var actionsSection: some View {
+        Section {
+            VStack(spacing: 10) {
+                if subfolders.count > 1 {
+                    Button {
+                        Task { await startWholeFolder() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isPreparingStudy { ProgressView().tint(.white) }
+                            Text("Ganzen Ordner lernen")
+                        }
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(isPreparingStudy)
+                }
+                addMenu
+            }
+            .plainListRow()
+        }
+    }
+
+    /// Bewusst mittig über der Liste statt oben rechts im Toolbar (Simons
+    /// Entscheidung) – der Haupt-Einstiegspunkt für neue Unterordner, sowohl
+    /// manuell als auch per PDF-Import (der einen KOMPLETTEN neuen Unterordner
+    /// samt Karten erstellt).
+    private var addMenu: some View {
+        Menu {
+            Button {
+                showAddSubfolder = true
+            } label: {
+                Label("Manuell erstellen", systemImage: "folder.badge.plus")
+            }
+            Button {
+                showPDFImport = true
+            } label: {
+                Label("Aus PDF erstellen", systemImage: "doc.text.magnifyingglass")
+            }
+        } label: {
+            Label("Unterordner hinzufügen", systemImage: "plus")
+                .actionSurface(subfolders.isEmpty ? .primary : .secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var subfolderSection: some View {
+        if subfolders.isEmpty {
+            // Als Zeile INNERHALB der Liste statt als `.overlay`: ein Overlay
+            // würde den Button darüber verdecken.
+            Section {
+                ContentUnavailableView(
+                    "Noch keine Unterordner",
+                    systemImage: "folder",
+                    description: Text("Leg einen für jedes Kapitel oder Thema an, von Hand oder aus einer PDF.")
+                )
+                .listRowBackground(Color.clear)
+            }
+        } else {
+            Section {
+                ForEach(subfolders) { subfolder in
+                    subfolderRow(subfolder)
+                }
+            } header: {
+                ListSectionHeader("Unterordner")
+            }
+        }
+    }
+
+    private func subfolderRow(_ subfolder: Subfolder) -> some View {
+        NavigationLink(value: subfolder) {
+            DeckRow(
+                title: subfolder.name,
+                status: library.flashcards[subfolder.id].map { DeckStatus(cards: $0) }
+            )
+        }
+        .contextMenu {
+            Button {
+                startRenaming(subfolder)
+            } label: {
+                Label("Umbenennen", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                Task { await library.deleteSubfolder(subfolder) }
+            } label: {
+                Label("Löschen", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                Task { await library.deleteSubfolder(subfolder) }
+            } label: {
+                Label("Löschen", systemImage: "trash")
+            }
+            Button {
+                startRenaming(subfolder)
+            } label: {
+                Label("Umbenennen", systemImage: "pencil")
+            }
+            .tint(Theme.accentFill)
+        }
+    }
+
+    private func startRenaming(_ subfolder: Subfolder) {
+        renameText = subfolder.name
+        renamingSubfolder = subfolder
+    }
+
+    // MARK: - Statistik und Prüfungstermin
 
     /// Optionaler Prüfungstermin für diesen Ordner. FSRS zieht Wiederholungen,
     /// die erst danach fällig wären, vor (siehe `FSRSScheduler`).
-    private var examSection: some View {
+    private var planningSection: some View {
         Section {
+            if !subfolders.isEmpty {
+                NavigationLink {
+                    StatisticsView(scope: .folder(currentFolder))
+                } label: {
+                    IconRowLabel("Statistik", symbol: "chart.bar.fill")
+                }
+            }
+
             Toggle(isOn: Binding(
                 get: { currentFolder.examAt != nil },
                 set: { enabled in
@@ -200,8 +210,9 @@ struct SubfolderListView: View {
                     Task { await library.setExamDate(date, for: currentFolder) }
                 }
             )) {
-                Label("Prüfungstermin", systemImage: "calendar")
+                IconRowLabel("Prüfungstermin", symbol: "calendar")
             }
+            .tint(Theme.accentFill)
 
             if let examAt = currentFolder.examAt {
                 DatePicker(
@@ -216,6 +227,8 @@ struct SubfolderListView: View {
                     displayedComponents: .date
                 )
             }
+        } header: {
+            ListSectionHeader("Planung")
         } footer: {
             Text(examFooter)
         }

@@ -17,6 +17,21 @@ enum StudyMode: String, Hashable, Codable {
         case .tippen: return "tippen"
         }
     }
+
+    /// Name und Symbol auf Buttons.
+    var title: String {
+        switch self {
+        case .sprechen: return "Sprechen"
+        case .tippen: return "Tippen"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sprechen: return "waveform"
+        case .tippen: return "rectangle.on.rectangle.angled"
+        }
+    }
 }
 
 /// Was abgefragt werden soll, bevor der Modus gewählt ist: ein Unterordner
@@ -67,7 +82,7 @@ struct StudySessionView: View {
 extension View {
     /// Fragt für einen gewählten Bereich (`scope`) den Lernmodus ab und
     /// meldet die fertige Session über `onStart`. Zeigt dabei, wie viele
-    /// Karten fällig sind. Ist heute nichts fällig, werden alle Karten geübt.
+    /// Karten heute dran sind. Ist nichts dran, werden alle Karten geübt.
     func studyModeDialog(
         scope: Binding<StudyScope?>,
         onStart: @escaping (StudySessionRequest) -> Void
@@ -80,45 +95,132 @@ private struct StudyModeDialog: ViewModifier {
     @Binding var scope: StudyScope?
     let onStart: (StudySessionRequest) -> Void
 
+    /// Erst merken, dann nach dem Schließen starten: ein Push, während das
+    /// Sheet noch offen ist, geht sonst verloren.
+    @State private var pendingRequest: StudySessionRequest?
+
     func body(content: Content) -> some View {
-        content.confirmationDialog(
-            "Wie willst du lernen?",
-            isPresented: Binding(
-                get: { scope != nil },
-                set: { if !$0 { scope = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: scope
-        ) { scope in
-            let faellig = SpacedRepetition.sessionCards(scope.cards).count
-            if faellig > 0 {
-                Button("Tippen · Spaced Repetition (\(faellig))") {
-                    onStart(StudySessionRequest(title: scope.title, allCards: scope.cards, mode: .tippen, nurFaellige: true))
-                }
+        content.sheet(item: $scope, onDismiss: startPendingRequest) { selected in
+            StudySheet(scope: selected) { request in
+                pendingRequest = request
+                scope = nil
             }
-            Button("Tippen · Alle \(scope.cards.count) am Stück") {
-                onStart(StudySessionRequest(title: scope.title, allCards: scope.cards, mode: .tippen, nurFaellige: false))
-            }
-            if faellig > 0 {
-                Button("Sprechen · Spaced Repetition (\(faellig))") {
-                    onStart(StudySessionRequest(title: scope.title, allCards: scope.cards, mode: .sprechen, nurFaellige: true))
-                }
-            }
-            Button("Sprechen · Alle \(scope.cards.count) am Stück") {
-                onStart(StudySessionRequest(title: scope.title, allCards: scope.cards, mode: .sprechen, nurFaellige: false))
-            }
-            Button("Abbrechen", role: .cancel) {}
-        } message: { scope in
-            Text(Self.message(for: scope))
         }
     }
 
-    private static func message(for scope: StudyScope) -> String {
-        let faellig = SpacedRepetition.sessionCards(scope.cards).count
-        let zielnote = "Sprechen bewertet mit Zielnote \(Zielnote.gespeichert.anzeige)."
-        if faellig == 0 {
-            return "\(scope.title): Heute ist nichts fällig – du kannst alle \(scope.cards.count) Karten am Stück üben. \(zielnote)"
+    private func startPendingRequest() {
+        guard let request = pendingRequest else { return }
+        pendingRequest = nil
+        onStart(request)
+    }
+}
+
+/// "Wie willst du lernen?": Umfang wählen (für heute / alle), dann Sprechen
+/// oder Tippen antippen -- das startet die Runde sofort.
+private struct StudySheet: View {
+    let scope: StudyScope
+    let onSelect: (StudySessionRequest) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var nurFaellige: Bool
+    private let heute: Int
+
+    init(scope: StudyScope, onSelect: @escaping (StudySessionRequest) -> Void) {
+        self.scope = scope
+        self.onSelect = onSelect
+        let heute = SpacedRepetition.sessionCards(scope.cards).count
+        self.heute = heute
+        _nurFaellige = State(initialValue: heute > 0)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                titleBlock
+                if heute > 0 {
+                    scopePicker
+                }
+                tiles
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 20)
         }
-        return "\(scope.title): \(faellig) von \(scope.cards.count) Karten sind fällig oder neu (Spaced Repetition mit FSRS). Jede Bewertung zählt für beide Modi. \(zielnote)"
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.background)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(scope.title)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text(summary)
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+        }
+    }
+
+    private var summary: String {
+        let total = scope.cards.count
+        if heute == 0 {
+            return total == 1
+                ? "Heute ist nichts mehr dran. Du kannst die Karte trotzdem üben."
+                : "Heute ist nichts mehr dran. Du kannst trotzdem alle \(total) Karten üben."
+        }
+        return nurFaellige
+            ? "Fällige Wiederholungen und neue Karten."
+            : "Alle Karten der Reihe nach, auch die noch nicht fälligen."
+    }
+
+    private var scopePicker: some View {
+        Picker("Umfang", selection: $nurFaellige) {
+            Text("Für heute (\(heute))").tag(true)
+            Text("Alle (\(scope.cards.count))").tag(false)
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var tiles: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            tile(.sprechen, detail: "Laut antworten, die KI prüft mit Zielnote \(Zielnote.gespeichert.anzeige).")
+            tile(.tippen, detail: "Karte umdrehen und dich selbst bewerten.")
+        }
+        // Beide Kacheln gleich hoch, egal welcher Text länger ist.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func tile(_ mode: StudyMode, detail: String) -> some View {
+        let isPrimary = mode == .sprechen
+        return Button {
+            onSelect(StudySessionRequest(
+                title: scope.title, allCards: scope.cards, mode: mode, nurFaellige: nurFaellige
+            ))
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: mode.symbol)
+                    .font(.title2.weight(.semibold))
+                    .frame(height: 34)
+                    .padding(.bottom, 10)
+                Text(mode.title)
+                    .font(.headline)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(isPrimary ? Color.white.opacity(0.88) : Color.secondary)
+                Spacer(minLength: 0)
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(isPrimary ? Color.white : Color.primary)
+            .padding(18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isPrimary ? Theme.accentFill : Theme.card, in: Theme.cardShape)
+            .contentShape(Theme.cardShape)
+        }
+        .buttonStyle(TileButtonStyle())
     }
 }

@@ -122,6 +122,7 @@ struct VoicePickerView: View {
                 Text("Öffnet die App-Einstellungsseite. Weitere Stimmen lädst du von dort über Einstellungen -> Bedienungshilfen -> Gesprochener Inhalt -> Stimmen herunter (Apple erlaubt Apps keinen direkten Sprung zu diesem Untermenü).")
             }
         }
+        .themedScreen()
         .id(refreshTrigger)
         .navigationTitle("Vorlesestimme")
         .navigationBarTitleDisplayMode(.inline)
@@ -207,7 +208,7 @@ struct VoicePickerView: View {
                             }
                             Spacer()
                             if googleVoiceID == voice.id {
-                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent)
                             }
                         }
                     }
@@ -248,7 +249,7 @@ struct VoicePickerView: View {
                 }
                 Spacer()
                 if selectedIdentifier == nil {
-                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent)
                 }
             }
         }
@@ -270,7 +271,7 @@ struct VoicePickerView: View {
                     }
                     Spacer()
                     if selectedIdentifier == voice.identifier {
-                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent)
                     }
                 }
             }

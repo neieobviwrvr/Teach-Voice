@@ -41,6 +41,7 @@ struct AddFlashcardSheet: View {
                     FormattedTextField(controller: answerController)
                 }
             }
+            .themedScreen()
             .navigationTitle(editing == nil ? "Neue Karteikarte" : "Karteikarte bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

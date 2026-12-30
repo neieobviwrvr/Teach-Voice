@@ -44,7 +44,7 @@ struct ProfileView: View {
                         LabeledContent {
                             Text(voiceSummary)
                         } label: {
-                            Label("Vorlesestimme", systemImage: "waveform")
+                            IconRowLabel("Vorlesestimme", symbol: "waveform")
                         }
                     }
                 }
@@ -55,7 +55,7 @@ struct ProfileView: View {
                         in: Zielnote.minWert...Zielnote.maxWert,
                         step: Zielnote.schrittweite
                     ) {
-                        Label("Zielnote: \(Zielnote(zielnoteWert).anzeige)", systemImage: "graduationcap")
+                        IconRowLabel("Zielnote \(Zielnote(zielnoteWert).anzeige)", symbol: "graduationcap.fill")
                     }
                 } header: {
                     Text("Bewertung im Sprach-Modus")
@@ -71,11 +71,10 @@ struct ProfileView: View {
                         NavigationLink {
                             ConnectorView()
                         } label: {
-                            Label("KI-Konnektor (Claude)", systemImage: "sparkles")
+                            IconRowLabel("KI-Konnektor (Claude)", symbol: "sparkles")
                         }
                     } else {
-                        Label("KI-Konnektor (Claude)", systemImage: "sparkles")
-                            .foregroundStyle(.secondary)
+                        IconRowLabel("KI-Konnektor (Claude)", symbol: "sparkles", isMuted: true)
                     }
                 } footer: {
                     if mode == .guest {
@@ -110,6 +109,7 @@ struct ProfileView: View {
                     }
                 }
             }
+            .themedScreen()
             .navigationTitle("Profil")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

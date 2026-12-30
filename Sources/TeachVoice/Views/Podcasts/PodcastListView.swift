@@ -72,8 +72,7 @@ struct PodcastListView: View {
     private var miniPlayer: some View {
         if let current = player.currentPodcast {
             HStack(spacing: 12) {
-                Image(systemName: "waveform")
-                    .foregroundStyle(Color.accentColor)
+                IconTile(symbol: "waveform")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(current.title)
                         .font(.subheadline.bold())
@@ -92,10 +91,10 @@ struct PodcastListView: View {
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Abspielen")
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .onTapGesture { showPlayer = true }
             .padding(.horizontal)
             .padding(.bottom, 6)
@@ -200,10 +199,12 @@ private struct PodcastFolderScreen: View {
                 }
             }
             if isRoot, !folders.isEmpty {
-                Section("Ordner") {
+                Section {
                     ForEach(folders) { folder in
                         folderRow(folder)
                     }
+                } header: {
+                    ListSectionHeader("Ordner")
                 }
             }
             if !items.isEmpty {
@@ -212,7 +213,7 @@ private struct PodcastFolderScreen: View {
                         row(podcast)
                     }
                 } header: {
-                    if isRoot, !folders.isEmpty { Text("Ohne Ordner") }
+                    if isRoot, !folders.isEmpty { ListSectionHeader("Ohne Ordner") }
                 }
             }
             if isRoot, !podcasts.podcasts.isEmpty {
@@ -223,6 +224,7 @@ private struct PodcastFolderScreen: View {
                 }
             }
         }
+        .themedScreen()
         .overlay { emptyState }
     }
 
@@ -236,9 +238,9 @@ private struct PodcastFolderScreen: View {
                     Text("Tippe auf +, um Audiodateien aus der Dateien-App zu importieren – zum Beispiel deine NotebookLM-Podcasts. Sie bleiben nur auf diesem iPhone.")
                 } actions: {
                     Button("Podcast importieren", action: onImport)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(ActionButtonStyle())
                     Button("Ordner anlegen") { folderRequest = .create(movingItem: nil) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ActionButtonStyle(kind: .secondary))
                 }
             } else if !isRoot, items.isEmpty {
                 ContentUnavailableView {
@@ -291,27 +293,24 @@ private struct PodcastFolderScreen: View {
         let size = ByteCountFormatter.string(fromByteCount: podcast.byteSize, countStyle: .file)
         let details = "\(PodcastProgress.durationLabel(podcast.duration)) · \(PodcastProgress.statusLabel(for: podcast)) · \(size)"
         let showsProgress = podcast.finishedAt == nil && podcast.position >= 1 && podcast.duration > 0
-        let symbol = isCurrent && player.isPlaying ? "speaker.wave.2.fill" : (podcast.finishedAt != nil ? "checkmark.circle" : "play.circle")
+        let symbol = isCurrent && player.isPlaying ? "speaker.wave.2.fill" : (podcast.finishedAt != nil ? "checkmark" : "play.fill")
 
         return Button {
             onOpen(podcast)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.title2)
-                    .foregroundStyle(podcast.finishedAt != nil && !isCurrent ? Color.secondary : Color.accentColor)
-                    .frame(width: 30)
+                IconTile(symbol: symbol, isMuted: podcast.finishedAt != nil && !isCurrent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(podcast.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.primary)
                         .lineLimit(2)
                     Text(details)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
                     if showsProgress {
                         ProgressView(value: min(podcast.position / podcast.duration, 1))
-                            .tint(.accentColor)
+                            .tint(Theme.accent)
                     }
                 }
             }

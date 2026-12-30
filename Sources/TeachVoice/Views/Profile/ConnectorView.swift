@@ -48,6 +48,7 @@ struct ConnectorView: View {
             setupSection
             actionsSection
         }
+        .themedScreen()
     }
 
     @ViewBuilder
@@ -56,7 +57,7 @@ struct ConnectorView: View {
             if let status {
                 if status.active {
                     Label("Konnektor aktiv", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.richtig.text)
                     if let createdAt = status.createdAt {
                         LabeledContent("Erstellt", value: createdAt.formatted(date: .abbreviated, time: .shortened))
                     }

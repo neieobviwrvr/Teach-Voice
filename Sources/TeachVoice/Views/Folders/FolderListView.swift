@@ -8,6 +8,9 @@ enum LibraryMode {
     case guest
 }
 
+/// Startscreen: Der gewählte Ordner als Kartenstapel (`DeckHeroCard`),
+/// darunter seine Unterordner und alle Ordner. Der frühere runde
+/// "Lernen"-Button mit Mindmap ist auf Simons Wunsch weg (2026-12-30).
 struct FolderListView: View {
     let mode: LibraryMode
 
@@ -20,37 +23,37 @@ struct FolderListView: View {
     @State private var renameText = ""
     @State private var showMicPermissionNotice = false
     @State private var showProfile = false
-    // Neuer zentraler "Lernen"-Button (Simons Vorgabe): Ordner "fallen" per
-    // Animation mindmap-artig heraus, statt direkt als Liste sichtbar zu
-    // sein. Alle bisherigen Funktionen/Buttons bleiben erhalten, nur visuell
-    // verkleinert bzw. nach unten verschoben (siehe `heroSection`,
-    // `handsFreeSection`, `folderRows` weiter unten in `mainList`).
-    @State private var showFolderMindMap = false
-    // Per GeometryReader gemessene Breite der Hero-Section -- Grundlage für
-    // die komplette Mindmap-Geometrie (`mindMapSlots`). Startwert 375 =
-    // schmalstes von iOS 17 unterstütztes iPhone; wird beim ersten Layout
-    // sofort durch den echten Messwert ersetzt (unsichtbar, da die Pillen
-    // bis zum ersten "Lernen"-Tap ohnehin ausgeblendet sind).
-    @State private var heroMeasuredWidth: CGFloat = 375
-    // Ersetzt den statischen "Meine Ordner"-Titel: ein Dropdown oben links
-    // wählt den "Oberordner" (= `Folder`), dessen UNTERORDNER dann im
-    // "Lernen"-Mindmap herausfahren (Simons Vorgabe).
-    @State private var selectedFolder: Folder?
-    // Eigener schneller Einstieg für weitere Ordner und die generelle
-    // Ordnerverwaltung (Simons Vorgabe), statt nur die "Alle Ordner"-Section
-    // ganz unten in der Liste.
     @State private var showFolderManagement = false
+    /// Verhindert, dass vor dem ersten Laden kurz "Noch keine Ordner" aufblitzt.
+    @State private var hasLoadedFolders = false
 
-    // Lernen: Tap auf eine Mindmap-Pille wählt den Bereich (`studyScope`),
-    // der Modus-Dialog (`studyModeDialog`) startet daraus die Session
-    // (`studyRequest`, Navigationsziel `StudySessionView`).
+    /// Im Dropdown oben links gewählter Ordner (Simons Vorgabe statt eines
+    /// festen Titels). `nil` oder gelöscht = der erste Ordner.
+    @State private var selectedFolderId: UUID?
+    /// Ordner, dessen Karten zuletzt nicht geladen werden konnten.
+    /// Unterscheidet auf der Karte "lädt noch" von "hat nicht geklappt".
+    @State private var failedFolderId: UUID?
+
+    // Lernen: Der Kartenstapel startet direkt (`studyRequest`), ein
+    // Unterordner öffnet erst die Moduswahl (`studyScope`).
     @State private var studyScope: StudyScope?
     @State private var studyRequest: StudySessionRequest?
-    @State private var isPreparingStudy = false
+    @State private var preparation: Preparation?
+
+    /// Wofür gerade Karten frisch geladen werden.
+    private enum Preparation: Equatable {
+        case start(StudyMode)
+        case adjust
+        case subfolder(UUID)
+    }
+
+    private var selectedFolder: Folder? {
+        library.folders.first { $0.id == selectedFolderId } ?? library.folders.first
+    }
 
     var body: some View {
         NavigationStack {
-            withFolderSelection(withStudyDialog(withCoreAlerts(navigationList)))
+            withStudyDialog(withDeckLoading(withMicrophoneNotice(withFolderAlerts(navigationList, inSheet: false))))
         }
     }
 
@@ -71,19 +74,18 @@ struct FolderListView: View {
             .navigationDestination(item: $studyRequest) { request in
                 StudySessionView(request: request)
             }
-            // Kein statischer Titel mehr -- das Oberordner-Dropdown in
-            // `mainToolbar` übernimmt diese Rolle (Simons Vorgabe: "statt
-            // 'Meine Ordner' ein Drop-Down-Menu"). `.inline`, damit die Bar
-            // trotz fehlendem großen Titel kompakt bleibt.
+            // Kein Titel: das Ordner-Dropdown in `mainToolbar` ist der Titel.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { mainToolbar }
-            .safeAreaInset(edge: .bottom) { addFolderBottomButton }
             .overlay { emptyStateOverlay }
-            .task { await library.loadFolders() }
+            .task {
+                await library.loadFolders()
+                hasLoadedFolders = true
+            }
             // Proaktiver Hinweis: die App funktioniert im Kern erst richtig,
             // wenn der Mikrofonzugriff erlaubt ist (STT-Lernmodus).
             .task { showMicPermissionNotice = !MicrophonePermission.isGranted }
-            .refreshable { await library.loadFolders() }
+            .refreshable { await reload() }
             .sheet(isPresented: $showProfile) {
                 ProfileView(mode: mode)
             }
@@ -92,27 +94,13 @@ struct FolderListView: View {
             }
     }
 
-    /// Ausgelagert (statt weiterer Modifier in `navigationList`), gleicher
-    /// Grund wie bei `withCoreAlerts`/`withStudyDialog`: der
-    /// Type-Checker ist in dieser View schon einmal an einer zu langen
-    /// verketteten Modifier-Kette gescheitert.
     @ViewBuilder
-    private func withFolderSelection<Content: View>(_ content: Content) -> some View {
+    private func withDeckLoading<Content: View>(_ content: Content) -> some View {
         content
-            .onChange(of: library.folders) { _, newFolders in
-                syncSelectedFolder(with: newFolders)
-            }
-            // Simon: wechselt man im Oberordner-Dropdown den Ordner, sollen
-            // die Unterordner-Pillen des VORHERIGEN Ordners nicht einfach
-            // stehen bleiben (die wären dann falsch) -- Mindmap klappt bei
-            // jedem Wechsel automatisch wieder ein, bis erneut auf "Lernen"
-            // getippt wird.
-            .onChange(of: selectedFolder) { _, _ in
-                showFolderMindMap = false
-            }
+            // Die Zahlen auf der Karte brauchen die Karten aller Unterordner.
             .task(id: selectedFolder?.id) {
                 if let selectedFolder {
-                    await library.loadSubfolders(for: selectedFolder)
+                    await loadDeck(selectedFolder, force: false)
                 }
             }
             // Was Claude über den KI-Konnektor angelegt hat, beim Zurück-
@@ -120,345 +108,120 @@ struct FolderListView: View {
             // Lern-Session, die ihre Karten beim Start mitbekommt.
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, studyRequest == nil else { return }
-                Task { await reloadAfterReturningToApp() }
+                Task { await reload() }
             }
     }
 
-    private func reloadAfterReturningToApp() async {
-        await library.loadFolders()
-        if let selectedFolder {
-            await library.loadSubfolders(for: selectedFolder)
-        }
+    @ViewBuilder
+    private func withStudyDialog<Content: View>(_ content: Content) -> some View {
+        content
+            .studyModeDialog(scope: $studyScope) { request in
+                studyRequest = request
+            }
     }
 
-    @ViewBuilder
+    // MARK: - Inhalt
+
     private var mainList: some View {
         List {
             if library.pendingReviewCount > 0 {
                 Section {
                     PendingReviewsBanner()
-                        .listRowBackground(Color.clear)
+                        .plainListRow()
                 }
             }
-
-            heroSection
-
+            if let folder = selectedFolder {
+                heroSection(folder)
+                subfolderSection(folder)
+                allFoldersSection
+            }
             if mode == .guest {
-                Section {
-                    Label("Gastmodus – Karten sind nur auf diesem Gerät gespeichert.", systemImage: "iphone")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            handsFreeSection
-
-            Section("Alle Ordner") {
-                folderRows
+                guestNotice
             }
         }
+        .themedScreen()
     }
 
-    // MARK: - Hero: zentraler "Lernen"-Button mit Mindmap-Reveal
-
-    /// Eine Pille im Mindmap: entweder ein einzelner Unterordner oder (ab 2
-    /// Unterordnern) "Ganzer Ordner" für alle Unterordner zusammen.
-    private enum MindMapItem: Identifiable {
-        case ganzerOrdner(Folder)
-        case unterordner(Subfolder)
-
-        var id: UUID {
-            switch self {
-            case .ganzerOrdner(let folder): return folder.id
-            case .unterordner(let subfolder): return subfolder.id
-            }
-        }
-
-        var name: String {
-            switch self {
-            case .ganzerOrdner: return "Ganzer Ordner"
-            case .unterordner(let subfolder): return subfolder.name
-            }
-        }
-
-        var isGanzerOrdner: Bool {
-            if case .ganzerOrdner = self { return true }
-            return false
-        }
-    }
-
-    /// Die Unterordner des aktuell im Oberordner-Dropdown gewählten Ordners
-    /// -- Grundlage für den Mindmap-Reveal, siehe Simons Vorgabe: "in der
-    /// Animation beim 'Lernen'-Button nur die Unterordner herausgefahren, die
-    /// in dem entsprechenden ausgewählten Oberordner [...] gehören". Bei
-    /// mehreren Unterordnern kommt vorne "Ganzer Ordner" dazu.
-    private var mindMapItems: [MindMapItem] {
-        guard let selectedFolder else { return [] }
-        let subfolders = library.subfolders(in: selectedFolder)
-        let unterordner = subfolders.map { MindMapItem.unterordner($0) }
-        return subfolders.count > 1 ? [.ganzerOrdner(selectedFolder)] + unterordner : unterordner
-    }
-
-    /// Nimmt bewusst viel vertikalen Platz ein (füllt den sichtbaren Bereich
-    /// beim Öffnen der App), damit Hands-free-Buttons und Ordnerliste
-    /// darunter erst durch Scrollen sichtbar werden -- Simons ausdrückliche
-    /// Vorgabe. `.listRowInsets`/`.listRowBackground(.clear)` entfernen die
-    /// normale List-Zeilen-Optik.
-    ///
-    /// Simons drei harte Invarianten (nach zwei fehlgeschlagenen
-    /// Radial-Varianten -- erst Pillen über dem Screenrand, dann hinter dem
-    /// Button, dann übereinander): (1) alle Pillen KOMPLETT im Bild,
-    /// (2) keine Pille im/hinter dem "Lernen"-Button, (3) keine Pillen
-    /// übereinander -- auf jeder Displaygröße/iOS-Version. Ein echter Kreis
-    /// um den Button kann das ab 3 Pillen NICHT erfüllen: seitlich neben
-    /// einem 130pt breiten Button ist auf einem 375pt-Screen kein Platz für
-    /// eine lesbare Pille (65pt Button-Radius + Abstand + halbe Pillenbreite
-    /// + Randabstand > halbe Screenbreite) -- das ist Geometrie, kein
-    /// Tuning-Problem. Deshalb fahren die Pillen jetzt als Fächer NACH OBEN
-    /// aus dem Button heraus, in Reihen zu je 1-3 (abhängig von der
-    /// GEMESSENEN Breite), zeilenweise gestapelt; Positionen und Breiten
-    /// kommen aus `mindMapSlots`, wodurch die drei Invarianten per
-    /// KONSTRUKTION erfüllt sind statt pro Winkel erhofft. Die
-    /// Ausfahr-Animation (Spring aus der Button-Mitte, gestaffelt) ist
-    /// dieselbe wie bei der Radial-Variante.
-    @ViewBuilder
-    private var heroSection: some View {
-        let items = mindMapItems
-        let rowCount = mindMapRowCount(count: items.count, containerWidth: heroMeasuredWidth)
-        let slots = mindMapSlots(count: items.count, containerWidth: heroMeasuredWidth)
-        let shift = mindMapButtonShift(rowCount: rowCount)
+    private func heroSection(_ folder: Folder) -> some View {
         Section {
-            GeometryReader { geo in
-                ZStack {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index < slots.count {
-                            mindMapNode(item, index: index, slot: slots[index], buttonShift: shift)
-                        }
-                    }
-                    learnButton
-                        .offset(y: shift)
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .onAppear { heroMeasuredWidth = geo.size.width }
-                .onChange(of: geo.size.width) { _, newWidth in
-                    heroMeasuredWidth = newWidth
-                }
-            }
-            .frame(maxWidth: .infinity)
-            // Höhe wächst mit der Reihenzahl (viele Unterordner -> mehr
-            // Reihen), bleibt aber nie unter den bisherigen 340pt.
-            .frame(height: mindMapHeroHeight(rowCount: rowCount))
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            DeckHeroCard(
+                phase: heroPhase(for: folder),
+                examAt: folder.examAt,
+                startingMode: startingMode,
+                isDisabled: preparation != nil,
+                onStart: { mode in Task { await startToday(folder, mode: mode) } },
+                onAdjust: { Task { await openStudySheet(for: folder) } },
+                onRetry: { Task { await loadDeck(folder, force: true) } }
+            )
+            // Neuer Ordner = neue Karte, der Textmarker-Strich läuft wieder.
+            .id(folder.id)
+            .plainListRow()
         }
     }
 
-    private var learnButton: some View {
-        Button {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
-                showFolderMindMap.toggle()
-            }
-        } label: {
-            Group {
-                if isPreparingStudy {
-                    ProgressView().tint(.white)
-                } else {
-                    Text("Lernen").font(.title3.bold())
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: 130, height: 130)
-            .background(Circle().fill(Color.accentColor))
-            .shadow(radius: showFolderMindMap ? 12 : 4)
-        }
-        .buttonStyle(.plain)
-        .disabled(mindMapItems.isEmpty || isPreparingStudy)
-        .opacity(mindMapItems.isEmpty ? 0.5 : 1)
+    private var startingMode: StudyMode? {
+        guard case .start(let mode) = preparation else { return nil }
+        return mode
     }
 
-    /// Eine berechnete Zielposition + Breiten-Budget für genau eine Pille im
-    /// Mindmap-Fächer. `x`/`y` sind Offsets relativ zur Button-Mitte.
-    private struct MindMapSlot {
-        let x: CGFloat
-        let y: CGFloat
-        let width: CGFloat
-    }
-
-    /// Alle Maße der Mindmap-Geometrie an EINEM Ort -- Reihen-Layout,
-    /// Button-Verschiebung und Höhenberechnung müssen von exakt denselben
-    /// Werten ausgehen, sonst driften Rechnung und Darstellung auseinander
-    /// (die Wurzel der letzten drei Positionierungs-Bugs).
-    private enum MindMapGeometry {
-        /// .footnote + 2×10pt vertikales Padding ≈ 36pt Pillenhöhe.
-        static let pillHeight: CGFloat = 36
-        /// Abstand Pille↔Pille, horizontal wie vertikal.
-        static let gap: CGFloat = 10
-        /// Mindestabstand jeder Pille zum linken/rechten Screenrand.
-        static let edgeBuffer: CGFloat = 10
-        /// Button-Mitte -> Mitte der untersten Reihe. 96 - 18 (halbe
-        /// Pillenhöhe) = 78pt Abstand der Pillen-Unterkante zur Button-Mitte
-        /// >= 65 (Button-Radius) + 13 Luft -> Invariante (2) erfüllt.
-        static let firstRowDistance: CGFloat = 96
-        /// Vertikaler Reihenabstand = pillHeight + gap -> Invariante (3)
-        /// zwischen Reihen erfüllt.
-        static let rowPitch: CGFloat = 46
-        /// Unter dieser Breite wird keine weitere Spalte mehr aufgemacht
-        /// (lieber 2 lesbare als 4 unlesbare Pillen pro Reihe).
-        static let minPillWidth: CGFloat = 105
-        static let maxPillWidth: CGFloat = 150
-        /// Button-Radius (65) + Luft nach unten.
-        static let buttonBottomExtent: CGFloat = 80
-        static let topPadding: CGFloat = 8
-    }
-
-    /// Wieviele Pillen nebeneinander in eine Reihe passen -- aus der echten
-    /// gemessenen Breite, gedeckelt auf 3 (auf iPads wären sonst absurd
-    /// viele Spalten möglich). Auf allen von iOS 17 unterstützten iPhones
-    /// (>= 375pt) ergibt das 3.
-    private func mindMapColumns(containerWidth: CGFloat) -> Int {
-        let usable = containerWidth - 2 * MindMapGeometry.edgeBuffer
-        let fitting = Int((usable + MindMapGeometry.gap) / (MindMapGeometry.minPillWidth + MindMapGeometry.gap))
-        return max(1, min(3, fitting))
-    }
-
-    private func mindMapRowCount(count: Int, containerWidth: CGFloat) -> Int {
-        guard count > 0 else { return 0 }
-        let cols = mindMapColumns(containerWidth: containerWidth)
-        return (count + cols - 1) / cols
-    }
-
-    /// Berechnet für ALLE Pillen gemeinsam die Zielpositionen: Reihen zu je
-    /// `mindMapColumns` Pillen, von der untersten Reihe (direkt über dem
-    /// Button) nach oben gefüllt, jede Reihe horizontal zentriert, alle
-    /// Pillen einheitlich breit. Weil die Positionen als EIN Gitter
-    /// berechnet werden (statt pro Pille unabhängig wie bei den
-    /// Radial-Varianten), sind Überlappungen zwischen Pillen per
-    /// Konstruktion ausgeschlossen -- der Abstand benachbarter Zentren ist
-    /// immer exakt Pillenbreite+gap bzw. rowPitch.
-    private func mindMapSlots(count: Int, containerWidth: CGFloat) -> [MindMapSlot] {
-        guard count > 0 else { return [] }
-        let cols = mindMapColumns(containerWidth: containerWidth)
-        let usable = containerWidth - 2 * MindMapGeometry.edgeBuffer
-        // Bei weniger Pillen als Spalten dürfen die Pillen breiter sein
-        // (z.B. 2 Pillen à 150pt statt 2 à 113pt).
-        let effectiveCols = min(cols, count)
-        let pillWidth = min(
-            MindMapGeometry.maxPillWidth,
-            (usable - CGFloat(effectiveCols - 1) * MindMapGeometry.gap) / CGFloat(effectiveCols)
-        )
-
-        var slots: [MindMapSlot] = []
-        var placed = 0
-        var row = 0
-        while placed < count {
-            let inThisRow = min(cols, count - placed)
-            let rowWidth = CGFloat(inThisRow) * pillWidth + CGFloat(inThisRow - 1) * MindMapGeometry.gap
-            let y = -(MindMapGeometry.firstRowDistance + MindMapGeometry.rowPitch * CGFloat(row))
-            for column in 0..<inThisRow {
-                let x = -rowWidth / 2 + pillWidth / 2 + CGFloat(column) * (pillWidth + MindMapGeometry.gap)
-                slots.append(MindMapSlot(x: x, y: y, width: pillWidth))
-            }
-            placed += inThisRow
-            row += 1
-        }
-        return slots
-    }
-
-    /// Höhe des Pillen-Bereichs oberhalb der Button-Mitte (oberste Reihe +
-    /// halbe Pillenhöhe + Luft).
-    private func mindMapTopExtent(rowCount: Int) -> CGFloat {
-        guard rowCount > 0 else { return 0 }
-        return MindMapGeometry.firstRowDistance
-            + MindMapGeometry.rowPitch * CGFloat(rowCount - 1)
-            + MindMapGeometry.pillHeight / 2
-            + MindMapGeometry.topPadding
-    }
-
-    /// Verschiebt den Button aus der ZStack-Mitte nach unten, damit der
-    /// (nach oben wachsende) Pillen-Fächer und der Button zusammen vertikal
-    /// zentriert sind, statt dass oben der Platz ausgeht während unten
-    /// Leerraum bleibt.
-    private func mindMapButtonShift(rowCount: Int) -> CGFloat {
-        guard rowCount > 0 else { return 0 }
-        return (mindMapTopExtent(rowCount: rowCount) - MindMapGeometry.buttonBottomExtent) / 2
-    }
-
-    /// Hero-Höhe: mindestens die bisherigen 340pt, wächst aber mit, sobald
-    /// viele Unterordner mehr Reihen brauchen -- dadurch bleibt Invariante
-    /// (1) auch bei beliebig vielen vom User erstellten Unterordnern erfüllt
-    /// (die Section wird höher und scrollt in der List, nichts ragt heraus).
-    private func mindMapHeroHeight(rowCount: Int) -> CGFloat {
-        max(340, mindMapTopExtent(rowCount: rowCount) + MindMapGeometry.buttonBottomExtent)
-    }
-
-    /// Eine einzelne Pille, die beim Antippen von "Lernen" per
-    /// Spring-Animation aus der Button-Mitte an ihre berechnete Slot-Position
-    /// fährt (gestaffelt über `index`) -- gescoped auf den im
-    /// Oberordner-Dropdown gewählten Ordner (`mindMapItems`). Ein Tap lädt
-    /// die Karten frisch und fragt dann den Lernmodus ab (Sprechen/Tippen).
-    private func mindMapNode(_ item: MindMapItem, index: Int, slot: MindMapSlot, buttonShift: CGFloat) -> some View {
-        Button {
-            Task { await prepareStudy(for: item) }
-        } label: {
-            Text(item.name)
-                .font(.footnote.bold())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                // maxWidth = Slot-Budget minus horizontales Padding (2×14):
-                // kurze Namen bekommen eine snugge Pille, lange schrumpfen/
-                // kürzen INNERHALB des Budgets statt es zu sprengen.
-                .frame(maxWidth: slot.width - 28)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Capsule().fill(item.isGanzerOrdner ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.thickMaterial)))
-                .overlay(Capsule().stroke(Color.accentColor.opacity(item.isGanzerOrdner ? 0.8 : 0.4), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .disabled(isPreparingStudy)
-        // Eingeklappt sitzt die Pille auf der (verschobenen) Button-Mitte,
-        // ausgeklappt auf ihrem Slot -- dieselbe "fährt aus dem Button
-        // heraus"-Optik wie bei der Radial-Variante.
-        .offset(
-            x: showFolderMindMap ? slot.x : 0,
-            y: buttonShift + (showFolderMindMap ? slot.y : 0)
-        )
-        .scaleEffect(showFolderMindMap ? 1 : 0.01)
-        .opacity(showFolderMindMap ? 1 : 0)
-        .animation(
-            .spring(response: 0.45, dampingFraction: 0.68).delay(Double(index) * 0.06),
-            value: showFolderMindMap
-        )
-    }
-
-    // MARK: - Ordnerverwaltung (kompakt, siehe Simons Vorgabe: verkleinert)
-
-    /// Gelernt wird ausschließlich über den "Lernen"-Button und seine
-    /// Mindmap-Pillen (siehe `mindMapNode`) -- hier bleibt nur der kleine
-    /// Einstieg in die Ordnerverwaltung.
-    @ViewBuilder
-    private var handsFreeSection: some View {
+    /// Unterordner des gewählten Ordners. Antippen = genau diesen lernen.
+    private func subfolderSection(_ folder: Folder) -> some View {
         Section {
-            Button {
-                showFolderManagement = true
-            } label: {
-                Label("Ordner verwalten", systemImage: "folder.badge.gearshape")
-                    .font(.caption)
-                    .frame(maxWidth: .infinity)
+            ForEach(library.subfolders(in: folder)) { subfolder in
+                Button {
+                    Task { await openStudySheet(for: subfolder) }
+                } label: {
+                    DeckRow(
+                        title: subfolder.name,
+                        status: status(of: subfolder),
+                        isBusy: preparation == .subfolder(subfolder.id)
+                    )
+                }
+                .disabled(preparation != nil)
+                .accessibilityHint("Öffnet die Auswahl des Lernmodus")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        } footer: {
-            Text("\"Ordner verwalten\": weitere Ordner anlegen, umbenennen oder löschen.")
+            if library.subfolders[folder.id]?.isEmpty == true {
+                NavigationLink(value: folder) {
+                    Label("Ersten Unterordner anlegen", systemImage: "folder.badge.plus")
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+        } header: {
+            ListSectionHeader("Unterordner") {
+                NavigationLink(value: folder) {
+                    HeaderLinkLabel(title: "Ordner öffnen")
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
-    /// Eigenes Sheet statt nur die ohnehin vorhandene "Alle Ordner"-Section
-    /// ganz unten zu nutzen -- Simons Vorgabe war ein direkter Button dafür.
+    private var allFoldersSection: some View {
+        Section {
+            folderRows
+        } header: {
+            ListSectionHeader("Alle Ordner") {
+                Button {
+                    showFolderManagement = true
+                } label: {
+                    HeaderLinkLabel(title: "Verwalten")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var guestNotice: some View {
+        Section {
+            Label("Gastmodus: Deine Karten sind nur auf diesem Gerät gespeichert.", systemImage: "iphone")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+                .listRowBackground(Color.clear)
+        }
+    }
+
     /// Reicht `folderRows` (samt Swipe-Actions/Kontextmenü) unverändert
-    /// durch; "Ordner hinzufügen" hier löst dieselbe `showAddFolder`-Alert
-    /// wie der Rest der View aus (gleicher, geteilter State).
-    @ViewBuilder
+    /// durch, mit eigenem Titel und eigenem Plus.
     private var folderManagementSheet: some View {
         // Eigener, unabhängiger NavigationStack (Sheet-Präsentation) -- teilt
         // sich KEINE .navigationDestination-Registrierungen mit dem
@@ -466,40 +229,47 @@ struct FolderListView: View {
         // `Folder.self` nötig, sonst würde ein Tap auf einen Ordner in
         // diesem Sheet wirkungslos verpuffen.
         NavigationStack {
-            List {
-                folderRows
+            withFolderAlerts(folderManagementList, inSheet: true)
+        }
+    }
+
+    private var folderManagementList: some View {
+        List {
+            folderRows
+        }
+        .themedScreen()
+        .navigationDestination(for: Folder.self) { folder in
+            SubfolderListView(folder: folder)
+        }
+        .overlay { emptyStateOverlay }
+        .navigationTitle("Ordner verwalten")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Fertig") { showFolderManagement = false }
             }
-            .navigationDestination(for: Folder.self) { folder in
-                SubfolderListView(folder: folder)
-            }
-            .overlay { emptyStateOverlay }
-            .navigationTitle("Ordner verwalten")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Fertig") { showFolderManagement = false }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showAddFolder = true
-                    } label: {
-                        Label("Ordner hinzufügen", systemImage: "plus")
-                    }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showAddFolder = true
+                } label: {
+                    Label("Ordner hinzufügen", systemImage: "plus")
                 }
             }
         }
     }
 
-    @ViewBuilder
     private var folderRows: some View {
         ForEach(library.folders) { folder in
             NavigationLink(value: folder) {
-                Label(folder.name, systemImage: "folder.fill")
+                HStack(spacing: 12) {
+                    IconTile(symbol: "folder.fill")
+                    Text(folder.name)
+                        .lineLimit(2)
+                }
             }
             .contextMenu {
                 Button {
-                    renamingFolder = folder
-                    renameText = folder.name
+                    startRenaming(folder)
                 } label: {
                     Label("Umbenennen", systemImage: "pencil")
                 }
@@ -516,18 +286,25 @@ struct FolderListView: View {
                     Label("Löschen", systemImage: "trash")
                 }
                 Button {
-                    renamingFolder = folder
-                    renameText = folder.name
+                    startRenaming(folder)
                 } label: {
                     Label("Umbenennen", systemImage: "pencil")
                 }
-                .tint(.orange)
+                .tint(Theme.accentFill)
             }
         }
     }
 
+    private func startRenaming(_ folder: Folder) {
+        renameText = folder.name
+        renamingFolder = folder
+    }
+
     @ToolbarContentBuilder
     private var mainToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            folderMenu
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 showAddFolder = true
@@ -535,36 +312,7 @@ struct FolderListView: View {
                 Label("Ordner hinzufügen", systemImage: "plus")
             }
         }
-        // Ersetzt den früheren statischen Titel "Meine Ordner" (Simons
-        // Vorgabe). Zeigt den Namen des gewählten Oberordners + Chevron;
-        // Auswahl bestimmt, welche Unterordner im "Lernen"-Mindmap
-        // herausfahren (siehe `mindMapItems`). Zuerst deklariert, damit
-        // es als das linkeste Element erscheint.
-        ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                ForEach(library.folders) { folder in
-                    Button {
-                        selectedFolder = folder
-                    } label: {
-                        if folder.id == selectedFolder?.id {
-                            Label(folder.name, systemImage: "checkmark")
-                        } else {
-                            Text(folder.name)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(selectedFolder?.name ?? "Ordner")
-                        .font(.headline)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                }
-            }
-            .disabled(library.folders.isEmpty)
-        }
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .topBarTrailing) {
             Button {
                 showProfile = true
             } label: {
@@ -573,74 +321,90 @@ struct FolderListView: View {
         }
     }
 
-    /// Wählt automatisch einen Oberordner aus, sobald welche geladen sind
-    /// (den ersten, falls noch keiner gewählt ist), und fängt den Fall ab,
-    /// dass der bisher gewählte Ordner gelöscht wurde.
-    private func syncSelectedFolder(with folders: [Folder]) {
-        if selectedFolder == nil || !folders.contains(where: { $0.id == selectedFolder?.id }) {
-            selectedFolder = folders.first
-        }
-    }
-
-    private var addFolderBottomButton: some View {
-        Button {
-            showAddFolder = true
+    private var folderMenu: some View {
+        Menu {
+            ForEach(library.folders) { folder in
+                Button {
+                    selectedFolderId = folder.id
+                } label: {
+                    if folder.id == selectedFolder?.id {
+                        Label(folder.name, systemImage: "checkmark")
+                    } else {
+                        Text(folder.name)
+                    }
+                }
+            }
+            Divider()
+            Button {
+                showFolderManagement = true
+            } label: {
+                Label("Ordner verwalten", systemImage: "folder.badge.gearshape")
+            }
         } label: {
-            Label("Ordner hinzufügen", systemImage: "folder.badge.plus")
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 5) {
+                Text(selectedFolder?.name ?? "Ordner")
+                    .font(.headline)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
         }
-        .buttonStyle(.borderedProminent)
-        .padding()
+        .disabled(library.folders.isEmpty)
+        .accessibilityLabel("Ordner wechseln, gewählt: \(selectedFolder?.name ?? "keiner")")
     }
 
     @ViewBuilder
     private var emptyStateOverlay: some View {
-        if library.folders.isEmpty && !library.isLoading {
-            ContentUnavailableView(
-                "Noch keine Ordner",
-                systemImage: "folder",
-                description: Text("Tippe auf \"Ordner hinzufügen\", um loszulegen.")
-            )
+        if library.folders.isEmpty && !library.isLoading && hasLoadedFolders {
+            ContentUnavailableView {
+                Label("Noch keine Ordner", systemImage: "folder")
+            } description: {
+                Text("Leg für jedes Fach einen Ordner an. Darin kommen Unterordner mit deinen Karten.")
+            } actions: {
+                Button("Ordner anlegen") { showAddFolder = true }
+                    .buttonStyle(ActionButtonStyle())
+            }
         }
     }
 
+    // MARK: - Hinweise
+
+    /// Hängt an zwei Stellen (Startscreen und Verwalten-Sheet), weil ein
+    /// Alert nicht unter einem offenen Sheet hervorkommt. `inSheet` sorgt
+    /// dafür, dass immer nur die sichtbare Stelle ihn zeigt.
     @ViewBuilder
-    private func withCoreAlerts<Content: View>(_ content: Content) -> some View {
+    private func withFolderAlerts<Content: View>(_ content: Content, inSheet: Bool) -> some View {
+        let isFrontmost = showFolderManagement == inSheet
         content
-            .alert("Neuer Ordner", isPresented: $showAddFolder) {
+            .alert("Neuer Ordner", isPresented: Binding(
+                get: { showAddFolder && isFrontmost },
+                set: { if !$0 { showAddFolder = false } }
+            )) {
                 TextField("Name", text: $newFolderName)
                 Button("Abbrechen", role: .cancel) { newFolderName = "" }
-                Button("Erstellen") {
-                    let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !name.isEmpty else { return }
-                    Task { await library.addFolder(name: name) }
-                    newFolderName = ""
-                }
+                Button("Erstellen") { createFolder() }
             }
             .alert("Ordner umbenennen", isPresented: Binding(
-                get: { renamingFolder != nil },
+                get: { renamingFolder != nil && isFrontmost },
                 set: { if !$0 { renamingFolder = nil } }
             )) {
                 TextField("Name", text: $renameText)
                 Button("Abbrechen", role: .cancel) { renamingFolder = nil }
-                Button("Speichern") {
-                    if let folder = renamingFolder {
-                        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !name.isEmpty {
-                            Task { await library.renameFolder(folder, to: name) }
-                        }
-                    }
-                    renamingFolder = nil
-                }
+                Button("Speichern") { saveNewFolderName() }
             }
             .alert("Fehler", isPresented: Binding(
-                get: { library.errorMessage != nil },
+                get: { library.errorMessage != nil && isFrontmost },
                 set: { if !$0 { library.errorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(library.errorMessage ?? "")
             }
+    }
+
+    @ViewBuilder
+    private func withMicrophoneNotice<Content: View>(_ content: Content) -> some View {
+        content
             .alert("Mikrofonzugriff benötigt", isPresented: $showMicPermissionNotice) {
                 Button("Zugriff erlauben") { MicrophonePermission.requestOrOpenSettings() }
                 Button("Später", role: .cancel) {}
@@ -649,40 +413,98 @@ struct FolderListView: View {
             }
     }
 
-    @ViewBuilder
-    private func withStudyDialog<Content: View>(_ content: Content) -> some View {
-        content
-            .studyModeDialog(scope: $studyScope) { request in
-                showFolderMindMap = false
-                studyRequest = request
-            }
+    private func createFolder() {
+        let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        newFolderName = ""
+        guard !name.isEmpty else { return }
+        Task { await library.addFolder(name: name) }
+    }
+
+    private func saveNewFolderName() {
+        let folder = renamingFolder
+        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        renamingFolder = nil
+        guard let folder, !name.isEmpty else { return }
+        Task { await library.renameFolder(folder, to: name) }
+    }
+
+    // MARK: - Laden
+
+    private func status(of subfolder: Subfolder) -> DeckStatus? {
+        library.flashcards[subfolder.id].map { DeckStatus(cards: $0) }
+    }
+
+    private func isDeckLoaded(_ folder: Folder) -> Bool {
+        guard let subfolders = library.subfolders[folder.id] else { return false }
+        return subfolders.allSatisfy { library.flashcards[$0.id] != nil }
+    }
+
+    private func heroPhase(for folder: Folder) -> DeckHeroCard.Phase {
+        if isDeckLoaded(folder) {
+            return .loaded(DeckStatus(cards: library.allFlashcards(in: folder)))
+        }
+        return failedFolderId == folder.id ? .failed : .loading
+    }
+
+    /// Eigener Task: Verlässt man den Bildschirm oder wechselt den Ordner,
+    /// bricht SwiftUI den Aufrufer ab. Ohne die Trennung bräche das die
+    /// laufende Anfrage ab und zeigte einen falschen Netzwerkfehler.
+    private func loadDeck(_ folder: Folder, force: Bool) async {
+        failedFolderId = nil
+        await Task { await library.loadAllFlashcards(for: folder, force: force) }.value
+        if !isDeckLoaded(folder) { failedFolderId = folder.id }
+    }
+
+    private func reload() async {
+        await Task { await library.loadFolders() }.value
+        if let selectedFolder {
+            await loadDeck(selectedFolder, force: true)
+        }
     }
 
     // MARK: - Lernen
 
-    /// Lädt die Karten des gewählten Bereichs frisch (damit gerade über
-    /// Claude angelegte Karten dabei sind) und öffnet den Modus-Dialog.
-    private func prepareStudy(for item: MindMapItem) async {
-        isPreparingStudy = true
-        defer { isPreparingStudy = false }
-
-        let title: String
-        let cards: [Flashcard]
-        switch item {
-        case .ganzerOrdner(let folder):
-            await library.loadAllFlashcards(for: folder, force: true)
-            title = folder.name
-            cards = library.allFlashcards(in: folder)
-        case .unterordner(let subfolder):
-            await library.loadFlashcards(for: subfolder)
-            title = subfolder.name
-            cards = library.flashcards(in: subfolder)
+    /// Startet die Runde "für heute" über den ganzen Ordner. Lädt die Karten
+    /// vorher frisch, damit gerade über Claude angelegte dabei sind.
+    private func startToday(_ folder: Folder, mode: StudyMode) async {
+        guard let scope = await freshScope(for: folder, preparation: .start(mode)) else { return }
+        let request = StudySessionRequest(
+            title: scope.title, allCards: scope.cards, mode: mode, nurFaellige: true
+        )
+        if request.sessionCards.isEmpty {
+            // Inzwischen ist nichts mehr dran (z.B. auf einem anderen Gerät
+            // gelernt) -> anbieten, trotzdem alle zu üben.
+            studyScope = scope
+        } else {
+            studyRequest = request
         }
+    }
 
+    private func openStudySheet(for folder: Folder) async {
+        studyScope = await freshScope(for: folder, preparation: .adjust)
+    }
+
+    private func openStudySheet(for subfolder: Subfolder) async {
+        guard preparation == nil else { return }
+        preparation = .subfolder(subfolder.id)
+        await library.loadFlashcards(for: subfolder)
+        preparation = nil
+        studyScope = checkedScope(title: subfolder.name, cards: library.flashcards(in: subfolder))
+    }
+
+    private func freshScope(for folder: Folder, preparation step: Preparation) async -> StudyScope? {
+        guard preparation == nil else { return nil }
+        preparation = step
+        await loadDeck(folder, force: true)
+        preparation = nil
+        return checkedScope(title: folder.name, cards: library.allFlashcards(in: folder))
+    }
+
+    private func checkedScope(title: String, cards: [Flashcard]) -> StudyScope? {
         guard !cards.isEmpty else {
             library.errorMessage = "\"\(title)\" hat noch keine Karteikarten. Lege welche an oder lass sie dir von Claude erstellen."
-            return
+            return nil
         }
-        studyScope = StudyScope(title: title, cards: cards)
+        return StudyScope(title: title, cards: cards)
     }
 }
